@@ -65,6 +65,7 @@
 | `warnings` | `(values) => string[]` | 실패로 처리하지 않는 주의 문구를 반환합니다. |
 | `isRetired` | `(key) => boolean` | 폐기된 키인지 판정합니다. |
 | `isLibraryKey` | `(key) => boolean` | 앱 코드가 아니라 라이브러리가 읽는 키인지 판정합니다. |
+| `locale` | `'ko'` 또는 `'en'` | 모든 출력 문구의 언어입니다. 생략하면 `'ko'`입니다. `LANG` 같은 시스템 설정으로 언어를 정하지 않습니다. 지원하지 않는 값이면 `createEnvTool`이 `Unsupported locale: <value>. Use 'ko' or 'en'.` 오류를 즉시 냅니다. `title`, `group`, `description`, `source`, `toggle`, 기능 묶음 이름, `purpose`, `validate`와 `warnings`의 문구는 번역하지 않습니다. |
 
 ### 필수 조건
 
@@ -179,6 +180,10 @@ valueFromJoi(Joi.string().valid('info', 'debug').default('info').describe())
 ### 전체 화면 편집기
 
 기능 목록, 현재 그룹의 키, 도움말을 한 화면에 보여 줍니다. 위쪽에는 필수 항목, 오류, 변경 수가 표시됩니다. 값은 저장 전까지 메모리에만 있습니다. 비밀값은 화면과 편집 중 가리며, 편집은 빈 입력에서 시작합니다. 비운 채 Enter를 누르면 기존 값을 유지합니다. 보호 키는 기존 값이 있으면 바꿀 수 없습니다. 마우스를 사용하지 않으며 터미널의 글자 선택과 복사는 그대로 됩니다. 여러 파일을 읽으면 제목에 읽기 전용 파일 수를 표시합니다. 다른 파일에서 온 값은 `다른 파일`, 옛 이름이나 대체 키로 채워진 값은 `옛 이름 사용`, `대체 키 사용`으로 표시합니다. 다른 파일의 값은 스위치와 선택형의 상태만 보여 주고 대상 파일에 쓰지 않습니다. 기능 목록에는 기능 묶음 상태(`켜짐`, `일부만`, `꺼짐`)를 표시하고, 일부만 설정된 묶음의 빈 키는 `함께 필요`로 표시합니다.
+
+![저장 확인 창. 바뀐 항목, 입력한 필수 항목 수, 비어 있는 필수 키와 빈칸으로 이동, 그래도 저장, 취소 버튼이 보입니다.](docs/images/save.svg)
+
+`Ctrl+S`를 누르면 바뀐 항목과 비어 있는 필수 키를 보여 주고 저장할지 묻습니다.
 
 | 단축키 | 동작 |
 | --- | --- |
@@ -348,11 +353,11 @@ CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`
 | `formatMissingReport(result)` | `check --missing` 보고서 줄인 `string[]`입니다. |
 | `formatTidyReport(result)` | `tidy` 보고서 줄인 `string[]`입니다. |
 | `randomSecret()` | 32바이트 난수의 Base64URL 문자열입니다. |
-| `parseEnvFile(text)` | 주석을 보존해 편집하는 `EnvFile`입니다. |
-| `formatValue(value)` | dotenv가 같은 값으로 읽는 표기 문자열입니다. |
-| `checkValue(value, raw)` | 템플릿 형식 오류 또는 `undefined`입니다. |
-| `ruleText(value, unit?)`, `valueNote(value, unit, raw)` | 형식 규칙과 값 설명 문자열입니다. |
-| `unitLabel(unit)`, `switchStates(value)` | 단위 이름과 스위치 상태를 반환합니다. |
+| `parseEnvFile(text, locale?)` | 주석을 보존해 편집하는 `EnvFile`입니다. `locale`을 생략하면 `'ko'`입니다. |
+| `formatValue(value, locale?)` | dotenv가 같은 값으로 읽는 표기 문자열입니다. 지원하지 않는 형식 오류 문구의 언어를 고릅니다. |
+| `checkValue(value, raw, locale?)` | 템플릿 형식 오류 또는 `undefined`입니다. `locale`을 생략하면 `'ko'`입니다. |
+| `ruleText(value, unit?, locale?)`, `valueNote(value, unit, raw, locale?)` | 형식 규칙과 값 설명 문자열입니다. `locale`을 생략하면 `'ko'`입니다. |
+| `unitLabel(unit, locale?)`, `switchStates(value)` | 단위 이름과 스위치 상태를 반환합니다. `unitLabel`의 `locale`을 생략하면 `'ko'`입니다. |
 | `valueFromJoi(description)` | Joi 설명 JSON에서 `{ value?, default? }`를 반환합니다. |
 
 주요 타입은 `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, `Values`입니다.
@@ -370,4 +375,10 @@ pnpm build
 ```
 
 `pnpm build`는 `dist`에 JavaScript와 타입 선언을 만듭니다. 테스트는 `test/`에 있으며 가짜 터미널 스트림으로 편집기를 끝까지 실행합니다. `test/package.spec.ts`는 `src`와 `test`가 `package.json`에 선언하지 않은 패키지나 저장소 밖 파일을 불러오면 실패합니다.
+
+`test/examples.spec.ts`는 README, GUIDE, examples 문서(영어판 포함)의 출력 예를 실제 출력과 비교합니다. 화면 문구를 바꾸면 해당 출력 예도 고칩니다.
+
+화면 문구는 `src/messages/ko.ts`와 `src/messages/en.ts`에 함께 넣습니다. `src`의 다른 파일 문자열에 한글이 있으면 `test/locale.spec.ts`가 실패합니다.
+
+한국어 그림(`docs/images/*.svg`)과 영어 그림(`docs/images/*.en.svg`)은 `pnpm screenshots`로 함께 만듭니다. 편집기 화면이 바뀌면 다시 만들어 함께 커밋합니다.
 

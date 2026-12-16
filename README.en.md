@@ -1,15 +1,31 @@
 # envpanel
 
+[![npm](https://img.shields.io/npm/v/envpanel)](https://www.npmjs.com/package/envpanel)
+[![node](https://img.shields.io/node/v/envpanel)](https://nodejs.org/)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 [한국어](README.md)
 
-The prompts, the editor, guide output and error messages are currently in Korean only.
+Declare the `.env` keys of a Node.js project once in code, then fill in values interactively with `setup`, check for missing values and format errors with `check`, and show how to prepare each key with `guide`. Use the same declaration to reorder an existing file by group with `tidy` and create `.env.example` with `example`. All commands share the same required conditions, defaults, and format rules.
 
-envpanel is a library for interactively filling a Node.js project's `.env` file with `setup`, checking missing values and format errors with `check`, and showing preparation instructions for each key with `guide`. Declare the key list once in code, and all three commands use the same required conditions, defaults, and format rules.
+![English setup editor with group status, server keys and values, and help for the selected key.](docs/images/editor.en.svg)
 
-- Required fields can depend on feature switches and runtime environments.
-- Fill values in a full-screen editor or through sequential prompts.
-- Secret values are masked and can be generated, and existing encryption keys are protected.
-- Existing comments and unregistered keys are preserved, and the original file is backed up before saving.
+## When to use it
+
+- New team members cannot tell from `.env.example` alone which values they need or where to get them.
+- Some values are required only when a feature is on or in a particular environment.
+- You want to keep secrets off the screen and avoid accidentally generating a new encryption key.
+- You want to see missing values and format errors before starting the development server.
+- `.env.example` has drifted from the declaration, or a long-lived `.env` has collected unused keys and comments.
+
+## Features
+
+- **Conditional requirements**: Make a key required only when a feature switch is on or in specified runtime environments.
+- **Full-screen editor**: Edit values while seeing the status of each group. Small windows and non-TTY sessions fall back to sequential prompts.
+- **Secret protection**: Secrets are masked in input and on screen, values such as session keys can be generated, and existing encryption keys are never overwritten.
+- **Safe saving**: `setup` keeps existing comments and unregistered keys, and backs up the original file before saving.
+- **Per-key guidance**: Shows the purpose, preparation steps, and documentation link for each key. It does not read the file, so it works before any value exists.
+- **English output**: Set `locale: 'en'` to use English for guidance, check reports, the editor, errors, and comments written to files. The default is Korean. envpanel does not take the language from `LANG` or other system settings.
 
 ## Install
 
@@ -23,10 +39,13 @@ Node.js 22 or later is required. If application code calls envpanel directly, in
 
 Save the following as `env.cjs`.
 
+<!-- envpanel:config quick-start -->
+
 ```js
 const { createEnvTool, randomSecret } = require('envpanel')
 
 const tool = createEnvTool({
+  locale: 'en',
   fields: {
     PORT: { group: 'Server', default: '8080', description: 'HTTP port' },
     SESSION_SECRET: { group: 'Server', required: true, generate: randomSecret },
@@ -54,6 +73,8 @@ if (require.main === module) {
 }
 ```
 
+Set `locale: 'en'` for English output. Without it, output is Korean.
+
 ```sh
 node env.cjs guide                # Guidance for every key. Does not read the file
 node env.cjs guide SMTP_PASSWORD  # Guidance for one key
@@ -64,22 +85,55 @@ node env.cjs tidy                 # Rewrite in group order, backing up the origi
 node env.cjs example --write      # Generate .env.example from the declaration
 ```
 
-Output of `node env.cjs guide`. The tool's own text is Korean; group names, descriptions, and source text come from the configuration above.
+Output of `node env.cjs guide`:
+
+<!-- envpanel:output quick-start-guide -->
 
 ```text
-환경 변수 안내. .env를 읽거나 변경하지 않습니다.
+Environment variable guide. Does not read or change .env.
 
 [Server]
-  [생략 가능] PORT (기본값 8080)
+  [Optional] PORT (default 8080)
     HTTP port
-  [필수] SESSION_SECRET
-    필수값이 비어 있으면 자동 생성합니다. 기존 값은 유지합니다.
+  [Required] SESSION_SECRET
+    Generated automatically when empty. Existing values are kept.
 
 [Mail]
-  [생략 가능] MAIL_ENABLED (기본값 false)
-    true 또는 false
-  [MAIL_ENABLED=true일 때 필수] SMTP_PASSWORD
-    준비 방법: Create an app password in your mail provider's SMTP settings.
+  [Optional] MAIL_ENABLED (default false)
+    true or false
+  [Required when MAIL_ENABLED=true] SMTP_PASSWORD
+    How to get it: Create an app password in your mail provider's SMTP settings.
+```
+
+`check` reports missing values and format errors. With this `.env`:
+
+<!-- envpanel:input quick-start-check .env -->
+
+```dotenv
+PORT=80a
+MAIL_ENABLED=true
+```
+
+Output of `node env.cjs check`. The exit code is 1.
+
+<!-- envpanel:output quick-start-check -->
+
+```text
+File .env, Email delivery on (MAIL_ENABLED)
+2 required keys missing
+  [Required] SESSION_SECRET
+    Generated automatically when empty. Existing values are kept.
+  [Required when MAIL_ENABLED=true] SMTP_PASSWORD
+    How to get it: Create an app password in your mail provider's SMTP settings.
+Invalid — PORT (Enter a port number.)
+```
+
+To see only missing required keys, run `node env.cjs check --missing`. Format errors do not count as failures. This is the output for the same `.env`; the exit code is 1.
+
+<!-- envpanel:output quick-start-missing -->
+
+```text
+2 required keys missing — SESSION_SECRET, SMTP_PASSWORD
 ```
 
 Register the commands as `package.json` scripts. To report missing values without blocking the development server, use `"predev": "node env.cjs check --warn"`. Because the configuration is exported with `module.exports`, other scripts can reuse it with `require('./env.cjs')`.
@@ -100,6 +154,15 @@ Register the commands as `package.json` scripts. To report missing values withou
 
 All options, command options and exit codes, setup behavior, file handling, and the API are in [GUIDE.en.md](GUIDE.en.md).
 
+## Examples
+
+[examples](examples/README.en.md) has configurations and output for common cases.
+
+- [Environment-specific required keys and defaults](examples/README.en.md#environments)
+- [Feature switches, recommendations, and feature bundles](examples/README.en.md#features)
+- [Generated secrets and protected encryption keys](examples/README.en.md#secrets)
+- [NestJS: sharing a Joi schema and reading several env files](examples/README.en.md#nestjs)
+
 ## Notes
 
 - envpanel is not a secret storage or synchronization service. Values are written only to the specified local file, and no network requests are made.
@@ -109,7 +172,7 @@ All options, command options and exit codes, setup behavior, file handling, and 
 
 ## Contributing
 
-Report bugs and suggestions in [GitHub issues](https://github.com/SeHyun-Kim04/envpanel/issues). `pnpm verify` must pass before a PR, and behavior changes need tests. Write interface text in Korean. Development commands are in the Development section of [GUIDE.en.md](GUIDE.en.md).
+Report bugs and suggestions in [GitHub issues](https://github.com/SeHyun-Kim04/envpanel/issues). `pnpm verify` must pass before a PR, and behavior changes need tests. Add interface text to both `src/messages/ko.ts` and `src/messages/en.ts`. Development commands are in the Development section of [GUIDE.en.md](GUIDE.en.md).
 
 ## Security and license
 

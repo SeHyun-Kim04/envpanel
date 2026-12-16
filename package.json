@@ -23,6 +23,7 @@
   "files": ["dist"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "screenshots": "pnpm run build && node scripts/screenshots.cjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "jest",
     "verify": "pnpm run typecheck && pnpm run test && pnpm run build",
@@ -46,6 +47,7 @@
   "jest": {
     "testEnvironment": "node",
     "roots": ["<rootDir>/test"],
+    "moduleNameMapper": { "^envpanel$": "<rootDir>/src/index.ts" },
     "testRegex": "\\.spec\\.ts$",
     "transform": {
       "^.+\\.ts$": ["ts-jest", { "tsconfig": "<rootDir>/tsconfig.json" }]

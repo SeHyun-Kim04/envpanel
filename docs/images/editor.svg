@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" width="872" height="464" viewBox="0 0 872 464">
+<title id="title">envpanel setup 편집기</title>
+<style>text{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;font-size:14px;text-anchor:middle}text.s0{fill:#c9d1d9;font-weight:700;}line.s0,path.s0{stroke:#c9d1d9;fill:none;}text.s1{fill:#c9d1d9;}line.s1,path.s1{stroke:#c9d1d9;fill:none;}text.s2{fill:#ff7b72;}line.s2,path.s2{stroke:#ff7b72;fill:none;}text.s3{fill:#d29922;}line.s3,path.s3{stroke:#d29922;fill:none;}text.s4{fill:#8b949e;}line.s4,path.s4{stroke:#8b949e;fill:none;}text.s5{fill:#3fb950;}line.s5,path.s5{stroke:#3fb950;fill:none;}text.s6{fill:#f0f6fc;}line.s6,path.s6{stroke:#f0f6fc;fill:none;}text.w{font-size:16px}</style>
+<rect x="0" y="0" width="872" height="464" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+<rect x="226" y="88" width="621.6" height="18" fill="#30363d"/>
+<text class="s0 w" x="24.4 41.2" y="29.5">주문</text>
+<text class="s0" x="62.2 70.6 79" y="29.5">API</text>
+<text class="s0 w" x="100 116.8" y="29.5">설정</text>
+<text class="s0" x="146.2 154.6 163 171.4 188.2 196.6 205 213.4 221.8 230.2 238.6 247 255.4 263.8 272.2 280.6" y="29.5">.env(production,</text>
+<text class="s0 w" x="301.6 318.4 343.6 360.4" y="29.5">기존파일</text>
+<text class="s0" x="373" y="29.5">)</text>
+<text class="s2" x="692.2" y="29.5">*</text>
+<text class="s3 w" x="713.2 730" y="29.5">필수</text>
+<text class="s3" x="751 759.4 767.8" y="29.5">4/6</text>
+<text class="s2 w" x="805.6 822.4" y="29.5">오류</text>
+<text class="s2" x="843.4" y="29.5">1</text>
+<path class="s4" d="M 24.4 43 H 20.2 V 52" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="24.4" y1="43" x2="32.8" y2="43" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s4 w" x="49.6 66.4" y="47.5">기능</text>
+<line class="s4" x1="83.2" y1="43" x2="209.2" y2="43" stroke-width="1" shape-rendering="crispEdges"/>
+<path class="s4" d="M 209.2 43 H 213.4 V 52" stroke-width="1" shape-rendering="crispEdges"/>
+<path class="s1" d="M 226 43 H 221.8 V 52" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="226" y1="43" x2="234.4" y2="43" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s0 w" x="251.2 268" y="47.5">서버</text>
+<line class="s1" x1="284.8" y1="43" x2="847.6" y2="43" stroke-width="1" shape-rendering="crispEdges"/>
+<path class="s1" d="M 847.6 43 H 851.8 V 52" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="52" x2="20.2" y2="70" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s0 w" x="41.2 58" y="65.5">서버</text>
+<text class="s2 w" x="167.2 184" y="65.5">오류</text>
+<text class="s2" x="205" y="65.5">1</text>
+<line class="s4" x1="213.4" y1="52" x2="213.4" y2="70" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="52" x2="221.8" y2="70" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1" x="255.4 263.8 272.2 280.6 289 297.4 305.8 398.2 415 423.4 431.8 440.2 448.6 457 465.4 473.8 482.2 490.6 507.4" y="65.5">APP_ENV&lt;production&gt;</text>
+<text class="s5 w" x="797.2 814 830.8" y="65.5">입력됨</text>
+<line class="s1" x1="851.8" y1="52" x2="851.8" y2="70" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="70" x2="20.2" y2="88" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1 w" x="41.2 58 74.8 91.6 108.4 125.2" y="83.5">데이터베이스</text>
+<text class="s5 w" x="184 200.8" y="83.5">완료</text>
+<line class="s4" x1="213.4" y1="70" x2="213.4" y2="88" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="70" x2="221.8" y2="88" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1" x="255.4 263.8 272.2 280.6 398.2 406.6 415 423.4" y="83.5">PORT3000</text>
+<text class="s5 w" x="797.2 814 830.8" y="83.5">입력됨</text>
+<line class="s1" x1="851.8" y1="70" x2="851.8" y2="88" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="88" x2="20.2" y2="106" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1 w" x="41.2 58" y="101.5">보안</text>
+<text class="s5 w" x="184 200.8" y="101.5">완료</text>
+<line class="s4" x1="213.4" y1="88" x2="213.4" y2="106" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="88" x2="221.8" y2="106" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s6" x="255.4 263.8 272.2 280.6 289 297.4 305.8 314.2 322.6 398.2 415 423.4 431.8 440.2 448.6 457 465.4 482.2" y="101.5">LOG_LEVEL&lt;verbose&gt;</text>
+<text class="s6 w" x="772 788.8 814 830.8" y="101.5">형식오류</text>
+<line class="s1" x1="851.8" y1="88" x2="851.8" y2="106" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="106" x2="20.2" y2="124" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1 w" x="41.2 58" y="119.5">메일</text>
+<text class="s3" x="146.2" y="119.5">1</text>
+<text class="s3 w" x="158.8 184 200.8" y="119.5">개남음</text>
+<line class="s4" x1="213.4" y1="106" x2="213.4" y2="124" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="106" x2="221.8" y2="124" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s2" x="238.6" y="119.5">*</text>
+<text class="s1" x="255.4 263.8 272.2 280.6 289 297.4 305.8 314.2 322.6 331 339.4 347.8" y="119.5">CORS_ORIGINS</text>
+<text class="s3 w" x="772 788.8 814 830.8" y="119.5">비어있음</text>
+<line class="s1" x1="851.8" y1="106" x2="851.8" y2="124" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="124" x2="20.2" y2="142" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1 w" x="41.2 58 83.2 100" y="137.5">파일저장</text>
+<text class="s3 w" x="167.2 184 200.8" y="137.5">일부만</text>
+<line class="s4" x1="213.4" y1="124" x2="213.4" y2="142" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="124" x2="221.8" y2="142" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1" x="255.4 263.8 272.2 280.6 289 297.4 305.8 314.2 322.6 331 339.4 347.8 356.2 364.6 373" y="137.5">REQUEST_TIMEOUT</text>
+<text class="s4" x="398.2 406.6 415 431.8 440.2 448.6" y="137.5">30s(30</text>
+<text class="s4 w" x="461.2" y="137.5">초</text>
+<text class="s4" x="473.8" y="137.5">)</text>
+<text class="s4 w" x="797.2 814 830.8" y="137.5">기본값</text>
+<line class="s1" x1="851.8" y1="124" x2="851.8" y2="142" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="142" x2="20.2" y2="160" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="142" x2="213.4" y2="160" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="142" x2="221.8" y2="160" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1" x="255.4 263.8 272.2 280.6 289 297.4 305.8 314.2 322.6 331" y="155.5">RATE_LIMIT</text>
+<text class="s4" x="398.2 406.6 415" y="155.5">100</text>
+<text class="s4 w" x="797.2 814 830.8" y="155.5">기본값</text>
+<line class="s1" x1="851.8" y1="142" x2="851.8" y2="160" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="160" x2="20.2" y2="178" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="160" x2="213.4" y2="178" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="160" x2="221.8" y2="178" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s1" x="255.4 263.8 272.2 280.6 289 297.4 305.8 314.2 322.6 331 339.4" y="173.5">TRUST_PROXY</text>
+<text class="s4" x="398.2 415" y="173.5">[]</text>
+<text class="s4 w" x="436 452.8 478 503.2 797.2 814 830.8" y="173.5">사용안함기본값</text>
+<line class="s1" x1="851.8" y1="160" x2="851.8" y2="178" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="178" x2="20.2" y2="196" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="178" x2="213.4" y2="196" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="178" x2="221.8" y2="196" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="851.8" y1="178" x2="851.8" y2="196" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="196" x2="20.2" y2="214" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="196" x2="213.4" y2="214" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="196" x2="221.8" y2="214" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="851.8" y1="196" x2="851.8" y2="214" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="214" x2="20.2" y2="232" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="214" x2="213.4" y2="232" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="214" x2="221.8" y2="232" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="851.8" y1="214" x2="851.8" y2="232" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="232" x2="20.2" y2="250" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="232" x2="213.4" y2="250" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="232" x2="221.8" y2="250" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="851.8" y1="232" x2="851.8" y2="250" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="250" x2="20.2" y2="268" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="250" x2="213.4" y2="268" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="250" x2="221.8" y2="268" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="851.8" y1="250" x2="851.8" y2="268" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="268" x2="20.2" y2="286" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="268" x2="213.4" y2="286" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="268" x2="221.8" y2="286" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="851.8" y1="268" x2="851.8" y2="286" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="286" x2="20.2" y2="304" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="286" x2="213.4" y2="304" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="286" x2="221.8" y2="304" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="851.8" y1="286" x2="851.8" y2="304" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="20.2" y1="304" x2="20.2" y2="322" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="213.4" y1="304" x2="213.4" y2="322" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="221.8" y1="304" x2="221.8" y2="322" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="851.8" y1="304" x2="851.8" y2="322" stroke-width="1" shape-rendering="crispEdges"/>
+<path class="s4" d="M 24.4 331 H 20.2 V 322" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s4" x1="24.4" y1="331" x2="209.2" y2="331" stroke-width="1" shape-rendering="crispEdges"/>
+<path class="s4" d="M 209.2 331 H 213.4 V 322" stroke-width="1" shape-rendering="crispEdges"/>
+<path class="s1" d="M 226 331 H 221.8 V 322" stroke-width="1" shape-rendering="crispEdges"/>
+<line class="s1" x1="226" y1="331" x2="847.6" y2="331" stroke-width="1" shape-rendering="crispEdges"/>
+<path class="s1" d="M 847.6 331 H 851.8 V 322" stroke-width="1" shape-rendering="crispEdges"/>
+<text class="s0" x="28.6 37 45.4 53.8 62.2 70.6 79 87.4 95.8" y="353.5">LOG_LEVEL</text>
+<text class="s4 w" x="125.2 142 167.2 184" y="353.5">생략가능</text>
+<text class="s4" x="196.6" y="353.5">,</text>
+<text class="s2 w" x="217.6 234.4 259.6 276.4" y="353.5">형식오류</text>
+<text class="s2" x="28.6 37 45.4 53.8 62.2 70.6 87.4 95.8 104.2 112.6 121 137.8 146.2 154.6 163" y="371.5">debug,info,warn</text>
+<text class="s2 w" x="184 209.2 226 242.8 268 284.8 301.6 318.4 335.2" y="371.5">중하나를입력하세요</text>
+<text class="s2" x="347.8" y="371.5">.</text>
+<text class="s0" x="28.6 37 45.4 53.8 62.2" y="443.5">Enter</text>
+<text class="s4 w" x="83.2 100" y="443.5">편집</text>
+<text class="s0" x="129.4 137.8 146.2 154.6 163" y="443.5">Space</text>
+<text class="s4 w" x="184 200.8" y="443.5">켜기</text>
+<text class="s4" x="213.4" y="443.5">/</text>
+<text class="s4 w" x="226 242.8" y="443.5">끄기</text>
+<text class="s0" x="272.2 280.6 289 297.4 305.8 314.2" y="443.5">Ctrl+G</text>
+<text class="s4 w" x="335.2 360.4" y="443.5">새키</text>
+<text class="s0" x="389.8 398.2 406.6 415 423.4 431.8" y="443.5">Ctrl+N</text>
+<text class="s4 w" x="452.8 469.6 494.8 511.6" y="443.5">다음빈칸</text>
+<text class="s0" x="541 549.4 557.8 566.2 574.6 583" y="443.5">Ctrl+S</text>
+<text class="s4 w" x="604 620.8" y="443.5">저장</text>
+<text class="s0" x="650.2 658.6" y="443.5">F1</text>
+<text class="s4 w" x="679.6 696.4 713.2" y="443.5">도움말</text>
+<text class="s0" x="742.6 751 759.4" y="443.5">Esc</text>
+<text class="s4 w" x="780.4 797.2" y="443.5">종료</text>
+</svg>
