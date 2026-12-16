@@ -1,8 +1,13 @@
 {
   "name": "envpanel",
   "version": "0.1.0",
-  "license": "UNLICENSED",
   "description": "Interactive .env setup, validation and field guides",
+  "keywords": ["dotenv", "env", "environment-variables", "config", "setup", "validation", "cli", "tui"],
+  "homepage": "https://github.com/SeHyun-Kim04/envpanel#readme",
+  "bugs": { "url": "https://github.com/SeHyun-Kim04/envpanel/issues" },
+  "repository": { "type": "git", "url": "git+https://github.com/SeHyun-Kim04/envpanel.git" },
+  "license": "MIT",
+  "author": "MakerKSH (https://github.com/SeHyun-Kim04)",
   "publishConfig": {
     "access": "public"
   },
