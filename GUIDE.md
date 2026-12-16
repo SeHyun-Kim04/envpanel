@@ -10,18 +10,24 @@
 | --- | --- | --- |
 | `guide [KEY]` | `--env <환경>` | 전체 항목 또는 지정한 항목의 안내를 출력합니다. 파일을 읽거나 쓰지 않습니다. 등록되지 않은 `KEY`는 오류입니다. |
 | `setup` | `--file <경로>`, `--env <환경>`, `--clean`, `--plain`, `--guide` | `.env`를 대화형으로 설정합니다. `--file`의 기본값은 현재 디렉터리의 `.env`입니다. `--file`을 여러 번 주면 첫 파일에만 쓰고 나머지는 값만 읽습니다. |
-| `check` | `--file <경로>`, `--env <환경>`, `--verbose`, `--warn`, `--guide` | 파일을 읽어 누락과 형식 오류를 점검합니다. `--file`을 여러 번 주면 모든 파일을 합쳐 점검합니다. `--verbose`는 그룹별 미설정 항목을 추가로 출력합니다. `--warn`은 점검 결과를 표준 오류로 출력하고 종료 코드 0으로 끝냅니다. |
+| `check` | `--file <경로>`, `--env <환경>`, `--verbose`, `--missing`, `--warn`, `--guide` | 파일을 읽어 누락과 형식 오류를 점검합니다. `--file`을 여러 번 주면 모든 파일을 합쳐 점검합니다. `--verbose`는 그룹별 미설정 항목을 추가로 출력합니다. `--missing`은 필수 항목 누락만 한 줄로 출력하고 형식 오류는 실패로 치지 않습니다. `--verbose`와 함께 쓸 수 없습니다. `--warn`은 점검 결과를 표준 오류로 출력하고 종료 코드 0으로 끝냅니다. |
+| `tidy` | `--file <경로>`, `--env <환경>`, `--dry-run` | 기존 파일을 질문 없이 그룹 순서로 정리합니다. `--file`을 여러 번 주면 첫 파일만 정리하고 나머지는 값만 읽습니다. `--dry-run`은 파일을 쓰지 않고 바뀔 내용만 출력합니다. |
+| `example` | `--env <환경>`, `--file <경로>`, `--write`, `--check` | 선언으로 예시 파일 내용을 만들어 출력합니다. `--write`는 파일에 저장하고 `--check`는 파일이 선언과 같은지 비교합니다. `--file`의 기본값은 현재 디렉터리의 `.env.example`입니다. |
 
-`setup`과 `check`에 `--guide`를 붙이면 대상 파일에 접근하지 않고 안내만 출력합니다. 모르는 옵션이나 값이 없는 `--env`, `--file`은 오류입니다. `guide`에는 `--file`을 여러 번 줄 수 없습니다. `--file`을 생략하고 `defaultFiles`를 선언했으면 그 목록을 읽습니다.
+`setup`과 `check`에 `--guide`를 붙이면 대상 파일에 접근하지 않고 안내만 출력합니다. 모르는 옵션이나 값이 없는 `--env`, `--file`은 오류입니다. `guide`에는 `--file`을 여러 번 줄 수 없습니다. `--file`을 생략하고 `defaultFiles`를 선언했으면 그 목록을 읽습니다. `tidy`와 `example`은 표에 적은 옵션만 받으며 `--guide`도 받지 않습니다. `example`에는 `--file`을 한 번만 줄 수 있고 `--write`와 `--check`를 함께 쓸 수 없습니다. 목록에 없는 명령은 `알 수 없는 명령입니다` 오류를 출력합니다.
 
 종료 코드는 다음과 같습니다.
 
 - `guide`는 0입니다.
 - `check`는 통과 시 0, 실패 시 1입니다.
 - `setup`은 설정을 마친 뒤 점검이 통과하면 0, 아니면 1입니다. 오류, 중단, 취소는 1입니다.
+- `check --missing`은 필수 항목 누락과 파일 문제가 없으면 0, 있으면 1입니다. 형식 오류는 보지 않습니다.
+- `tidy`는 정리했거나 바꿀 내용이 없으면 0, 오류면 1입니다.
+- `example`은 출력과 `--write`가 0입니다. `--check`는 파일이 선언과 같으면 0, 다르거나 없으면 1입니다. 오류는 1입니다.
+- 목록에 없는 명령은 1입니다.
 - `check --warn`은 점검 결과와 관계없이 0입니다.
 
-`--env`를 생략하면 `setup`은 기존 파일의 환경 값이 지원 목록에 있을 때 그 값을 이어 쓰고, 그렇지 않으면 `environment.values`의 첫 값을 사용합니다. `check`와 `guide`는 첫 값을 사용합니다. 새 파일에는 선택한 환경 값을 기록합니다.
+`--env`를 생략하면 `setup`과 `tidy`는 기존 파일의 환경 값이 지원 목록에 있을 때 그 값을 이어 쓰고, 그렇지 않으면 `environment.values`의 첫 값을 사용합니다. `check`, `guide`, `example`은 첫 값을 사용합니다. 새 파일에는 선택한 환경 값을 기록합니다.
 
 ## 필드 선언
 
@@ -50,7 +56,7 @@
 | --- | --- | --- |
 | `fields` | `Record<string, EnvField>` | 환경 변수 키와 필드 설정입니다. |
 | `title` | `string` | 편집기 화면 제목입니다. |
-| `groupHeaders` | `Record<string, string>` | 그룹별 파일 머리줄과 안내에 표시할 문구입니다. |
+| `groupHeaders` | `Record<string, string>` | 그룹별 파일 머리줄의 제목 줄과 안내에 표시할 문구입니다. 앞에 `#`를 붙이지 않아도 됩니다. |
 | `environment` | `{ key, values }` | 실행 환경 키와 허용 값 목록입니다. |
 | `defaultFiles` | `string[]` 또는 `(env) => string[]` | `--file`을 생략했을 때 읽을 파일 목록입니다. 함수에는 선택한 환경이 전달됩니다. |
 | `recommendations` | `{ when 또는 env, keys, purpose }[]` | 기능을 켰을 때나 지정한 환경에서 권장하지만 필수는 아닌 항목입니다. |
@@ -203,28 +209,132 @@ valueFromJoi(Joi.string().valid('info', 'debug').default('info').describe())
 
 ### 파일 처리
 
-- 기본 설정은 기존 주석, 순서, 등록하지 않은 키를 보존합니다. 새 파일은 그룹마다 `# [그룹 이름]` 또는 `groupHeaders`의 머리줄을 붙여 씁니다.
+- 기본 설정은 기존 주석, 순서, 등록하지 않은 키를 보존합니다. 새 파일은 그룹마다 구분선, 제목, 구분선 세 줄의 머리줄을 붙여 씁니다. 구분선은 `# ` 뒤에 `=` 58개이고 제목은 그룹 이름 또는 `groupHeaders`의 문구입니다. 0.1.0이 쓴 `# [그룹 이름]` 머리줄은 `tidy`나 `setup --clean`을 실행하면 새 머리줄로 바뀝니다.
 - 폐기 키와 값을 비운 생략 가능 키는 파일 끝의 `# --- setup-env: <사유> (<YYYY-MM-DD>) ---` 아래에 주석 처리해 옮깁니다. 사유는 각각 `코드에서 읽지 않는 키`와 `기본값 사용`입니다. 값을 비운 키는 값 없이 키 이름만 남깁니다.
-- `--clean`은 그룹별로 다시 정렬합니다. 주석과 폐기 키는 원본 백업에만 남기며, 등록되지 않은 다른 키는 `# [기타] 사용자 설정` 아래로 모읍니다. 해석할 수 없는 줄, 중복 키, 정리 전후 값의 차이가 있으면 저장을 중단합니다.
+- `--clean`은 그룹별로 다시 정렬합니다. 주석과 폐기 키는 원본 백업에만 남기며, 등록되지 않은 다른 키는 `등록하지 않은 키` 머리줄 아래로 모읍니다. 해석할 수 없는 줄, 중복 키, 정리 전후 값의 차이가 있으면 저장을 중단합니다. `tidy`는 질문 없이 같은 정리를 합니다.
 - 저장할 때 기존 파일을 `<파일>.bak-<UTC 시각>`으로 백업합니다. 예를 들어 `.env.bak-2026-12-16T01-02-03-456Z` 형식입니다. 같은 폴더의 임시 파일을 쓴 뒤 교체합니다. 입력 중 대상 파일이 바뀌었으면 덮어쓰지 않고 중단합니다.
 - 새 파일과 백업은 권한 `0600`으로 만듭니다. 기존 파일의 권한과 소유자는 유지하며 백업도 소유자를 유지합니다.
-- 일반 파일만 다룹니다. 심볼릭 링크와 `.env.example`은 거부합니다. 바뀐 내용이 없으면 파일을 쓰지 않습니다.
+- `setup`과 `tidy`는 일반 파일만 다룹니다. 심볼릭 링크와 `.env.example`은 거부합니다. 바뀐 내용이 없으면 파일을 쓰지 않습니다.
 - 옛 이름을 새 이름으로 바꾸면 그 줄의 이름만 바꿉니다. 값과 따옴표는 그대로입니다. 새 이름 줄이 이미 있으면 그 줄에 값을 옮기고 옛 줄은 `새 이름으로 옮김` 사유로 값 없이 주석 처리합니다.
 - 값만 읽는 파일은 쓰지 않습니다.
 - 저장한 파일과 백업이 git 저장소 안에 있는데 git이 무시하지 않으면 `git에서 무시되지 않는 파일입니다. 커밋하지 않도록 주의하세요: <파일>`을 출력합니다. 저장은 그대로 진행합니다. git이 없거나 저장소 밖이면 확인하지 않습니다.
+
+## 정리와 예시 파일
+
+### tidy
+
+`tidy`는 대상 파일을 질문 없이 `setup --clean`과 같은 방식으로 다시 씁니다.
+
+- 옛 이름(`renamedFrom`)을 새 이름으로 바꿉니다.
+- 값이 빈 생략 가능 항목을 지웁니다. 앱은 기본값을 씁니다. 값이 빈 필수 항목은 남깁니다.
+- 폐기 키와 주석을 지웁니다. 주석 처리한 키 줄도 지우며, 지운 줄은 원본 백업에만 남습니다.
+- 선언 순서대로 그룹을 나누고, 등록하지 않은 키는 `등록하지 않은 키` 머리줄 아래로 모읍니다.
+- 해석할 수 없는 줄이나 중복 키가 있거나 정리 전후 값이 달라지면 파일을 그대로 두고 중단합니다.
+- `--file`을 여러 번 주면 첫 파일만 정리합니다. 나머지 파일은 필수 조건을 판단할 때 값만 읽습니다.
+- 파일이 없거나 심볼릭 링크나 `.env.example`이면 거부합니다.
+- 바뀐 내용이 없으면 파일을 쓰지 않습니다. 출력에는 키 이름만 나오고 값은 나오지 않습니다.
+
+README 빠른 시작 설정에서 `.env`가 다음과 같을 때
+
+<!-- envpanel:input tidy-preview .env -->
+
+```dotenv
+MAIL_ENABLED=true
+# 운영에서 받은 값
+SMTP_PASSWORD=app-password
+PORT=
+NODE_OPTIONS=--max-old-space-size=4096
+SESSION_SECRET=local-session-secret
+```
+
+`node env.cjs tidy --dry-run`의 출력입니다.
+
+<!-- envpanel:output tidy-preview -->
+
+```text
+정리 미리 보기: .env (저장하지 않음)
+  빈 값 제거 — PORT (기본값 8080 사용)
+  주석 제거 — 1줄
+  등록하지 않은 키 — NODE_OPTIONS (맨 아래로 이동)
+```
+
+`--dry-run` 없이 실행하면 첫 줄이 `정리 완료: .env`가 되고 마지막에 `원본 백업: .env.bak-<UTC 시각>`이 붙습니다. 정리한 `.env`는 다음과 같습니다.
+
+<!-- envpanel:output tidy-result -->
+
+```text
+# ==========================================================
+# 서버
+# ==========================================================
+SESSION_SECRET=local-session-secret
+
+# ==========================================================
+# 메일
+# ==========================================================
+MAIL_ENABLED=true
+SMTP_PASSWORD=app-password
+
+# ==========================================================
+# 등록하지 않은 키
+# ==========================================================
+NODE_OPTIONS=--max-old-space-size=4096
+```
+
+### example
+
+`example`은 선언으로 예시 파일 내용을 만듭니다. `.env`를 읽지 않으므로 값이 없어도 실행할 수 있습니다.
+
+- 그룹마다 `tidy`와 같은 머리줄을 붙이고, 항목마다 `# [필수 조건] 설명` 주석을 붙입니다. 설명은 `guide`가 보여 주는 형식 규칙과 안내 문구입니다.
+- 필수 항목과 환경 키는 활성 줄(`KEY=`)로, 생략 가능한 항목은 주석 줄(`# KEY=`)로 씁니다. 생략 가능한 항목을 빈 활성 줄로 두면 앱이 기본값 대신 빈 문자열을 읽기 때문입니다.
+- 값 자리에는 공개 기본값을 씁니다. 기본값이 없거나 비밀값이면 비웁니다. 환경 키에는 선택한 환경을 씁니다.
+- 필수 조건은 `--env`로 고른 환경 기준입니다.
+- `--write`는 `.env.example`(또는 `--file`로 지정한 파일)에 저장합니다. 파일 이름은 `.example`로 끝나야 하며 폴더와 심볼릭 링크는 거부합니다. 내용이 같으면 쓰지 않고, 다르면 백업 없이 덮어씁니다.
+- `--check`는 파일이 선언과 같은지 비교합니다. 줄 끝(LF, CRLF) 차이는 무시합니다.
+
+README 빠른 시작 설정에서 `node env.cjs example`의 출력입니다.
+
+<!-- envpanel:output example-quick-start -->
+
+```text
+# ==========================================================
+# 서버
+# ==========================================================
+# [생략 가능] HTTP 포트
+# PORT=8080
+
+# [필수] 필수값이 비어 있으면 자동 생성합니다. 기존 값은 유지합니다.
+SESSION_SECRET=
+
+# ==========================================================
+# 메일
+# ==========================================================
+# [생략 가능] true 또는 false
+# MAIL_ENABLED=false
+
+# [MAIL_ENABLED=true일 때 필수] 준비 방법: 메일 서비스의 SMTP 설정에서 앱 비밀번호를 발급하세요.
+# SMTP_PASSWORD=
+```
+
+CI에서는 다음처럼 예시 파일이 선언과 같은지 확인합니다.
+
+```yaml
+- run: node env.cjs example --check
+```
 
 ## 프로그램에서 호출하기
 
 CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`로 불러올 수 있습니다. 타입 선언을 포함합니다.
 
-`createEnvTool(config)`은 `setup`, `check`, `guide`, `cli`를 반환합니다. 모든 옵션은 생략할 수 있으며 기본 대상 파일은 현재 디렉터리의 `.env`입니다. `defaultFiles`를 선언했으면 그 목록입니다.
+`createEnvTool(config)`은 `setup`, `check`, `guide`, `tidy`, `example`, `cli`를 반환합니다. 모든 옵션은 생략할 수 있으며 기본 대상 파일은 현재 디렉터리의 `.env`입니다. `defaultFiles`를 선언했으면 그 목록입니다.
 
 | 함수 | 시그니처와 결과 |
 | --- | --- |
 | `guide` | `guide({ env?, key? })`는 안내 문자열 배열(`string[]`)을 반환합니다. |
 | `check` | `check({ rootDir?, file?, files?, env? })`는 `EnvCheckResult`를 반환합니다. 결과에는 `env`, `file`, `files`, `fileExists`, `fileProblems`, `switches`, `features`, `warnings`, `validationIssues`, `missingCodeKeys`, `missingRequiredKeys`, `missingHelp`, `missingCodeKeyGroups`, `legacyKeys`, `libraryKeys`, `unusedKeys`, `retiredKeys`가 있습니다. `files`는 읽은 파일, `fileProblems`는 `{ file, reason }`(`missing`, `directory`, `not-file`), `features`는 `{ name, keys, state, missing }`(`on`, `partial`, `off`), `legacyKeys`는 `{ key, preferred }`입니다. |
 | `setup` | `setup({ rootDir?, file?, files?, env?, clean?, mode?, prompts?, output?, terminal? })`는 `Promise<{ changed, backupFile?, check }>`를 반환합니다. |
-| `cli` | `cli(command, args = process.argv.slice(2))`는 결과를 출력하고 `process.exitCode`를 설정합니다. command는 `setup`, `check`, `guide` 중 하나입니다. |
+| `tidy` | `tidy({ rootDir?, file?, files?, env?, dryRun? })`는 `TidyResult`를 반환합니다. 결과에는 `env`, `file`, `changed`, `written`, `backupFile`, `renamed`, `blankRemoved`, `retiredRemoved`, `commentLinesRemoved`, `unregisteredKeys`, `warnings`가 있습니다. `renamed`는 `{ key, preferred }`, `blankRemoved`는 `{ key, fallback? }`이며 파일의 값은 담지 않습니다. 대상 파일이 없거나 정리할 수 없으면 오류를 던집니다. |
+| `example` | `example({ env? })`는 예시 파일 내용 문자열을 반환합니다. 파일을 읽거나 쓰지 않습니다. |
+| `cli` | `cli(command, args = process.argv.slice(2))`는 결과를 출력하고 `process.exitCode`를 설정합니다. command는 `setup`, `check`, `guide`, `tidy`, `example` 중 하나입니다. 목록에 없으면 오류를 출력하고 `process.exitCode`를 1로 둡니다. |
 
 `prompts`는 `input`, `password`, `select`, `checkbox`, `confirm` 함수를 가진 `SetupPrompts` 객체입니다. `output`은 한 줄을 출력하는 함수이며 기본값은 `console.log`입니다. `terminal`은 편집기 입출력과 중단 신호를 받는 `{ stdin, stdout, signal }` 객체입니다.
 
@@ -234,6 +344,9 @@ CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`
 | --- | --- |
 | `envCheckPassed(result)` | 통과 여부인 `boolean`입니다. |
 | `formatCheckReport(result, verbose?)` | 점검 보고서 줄인 `string[]`입니다. |
+| `missingCheckPassed(result)` | 필수 항목 누락과 파일 문제가 없는지인 `boolean`입니다. 형식 오류는 보지 않습니다. |
+| `formatMissingReport(result)` | `check --missing` 보고서 줄인 `string[]`입니다. |
+| `formatTidyReport(result)` | `tidy` 보고서 줄인 `string[]`입니다. |
 | `randomSecret()` | 32바이트 난수의 Base64URL 문자열입니다. |
 | `parseEnvFile(text)` | 주석을 보존해 편집하는 `EnvFile`입니다. |
 | `formatValue(value)` | dotenv가 같은 값으로 읽는 표기 문자열입니다. |
@@ -242,7 +355,7 @@ CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`
 | `unitLabel(unit)`, `switchStates(value)` | 단위 이름과 스위치 상태를 반환합니다. |
 | `valueFromJoi(description)` | Joi 설명 JSON에서 `{ value?, default? }`를 반환합니다. |
 
-주요 타입은 `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, `Values`입니다.
+주요 타입은 `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, `Values`입니다.
 
 ## 개발
 

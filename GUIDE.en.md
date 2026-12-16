@@ -10,18 +10,24 @@ The prompts, the editor, guide output and error messages are currently in Korean
 | --- | --- | --- |
 | `guide [KEY]` | `--env <environment>` | Prints guidance for all fields or one field. It does not read or write a file. An unregistered `KEY` is an error. |
 | `setup` | `--file <path>`, `--env <environment>`, `--clean`, `--plain`, `--guide` | Configures `.env` interactively. The default for `--file` is `.env` in the current directory. Repeating `--file` writes only to the first file and reads values from the rest. |
-| `check` | `--file <path>`, `--env <environment>`, `--verbose`, `--warn`, `--guide` | Checks the file for missing values and format errors. Repeating `--file` checks the files together. `--verbose` also prints unset fields by group. `--warn` writes the report to standard error and exits with code 0. |
+| `check` | `--file <path>`, `--env <environment>`, `--verbose`, `--missing`, `--warn`, `--guide` | Checks the file for missing values and format errors. Repeating `--file` checks the files together. `--verbose` also prints unset fields by group. `--missing` prints only missing required keys on one line and does not count format errors as failures. It cannot be used with `--verbose`. `--warn` writes the report to standard error and exits with code 0. |
+| `tidy` | `--file <path>`, `--env <environment>`, `--dry-run` | Rewrites existing files in group order without prompting. Repeated `--file` options tidy only the first file and read values from the rest. `--dry-run` shows what would change without writing the file. |
+| `example` | `--env <environment>`, `--file <path>`, `--write`, `--check` | Generates example file contents from the declaration and prints them. `--write` saves to a file; `--check` compares a file with the declaration. The default for `--file` is `.env.example` in the current directory. |
 
-Adding `--guide` to `setup` or `check` prints guidance without accessing the target file. Unknown options and `--env` or `--file` without a value are errors. `guide` does not accept repeated `--file` options. If `--file` is omitted and `defaultFiles` is declared, that list is read.
+Adding `--guide` to `setup` or `check` prints guidance without accessing the target file. Unknown options and `--env` or `--file` without a value are errors. `guide` does not accept repeated `--file` options. If `--file` is omitted and `defaultFiles` is declared, that list is read. `tidy` and `example` accept only the options listed in the table and do not accept `--guide`. `example` accepts `--file` only once, and `--write` and `--check` cannot be used together. An unlisted command prints an `알 수 없는 명령입니다` error.
 
 Exit codes:
 
 - `guide` exits with 0.
 - `check` exits with 0 when it passes and 1 when it fails.
 - `setup` exits with 0 if the check passes after setup, and 1 otherwise. Errors, interruption, and cancellation exit with 1.
+- `check --missing` exits with 0 when there are no missing required keys or file problems, and 1 otherwise. It ignores format errors.
+- `tidy` exits with 0 if it tidies the file or has nothing to change, and 1 on error.
+- `example` exits with 0 when printing or using `--write`. With `--check`, it exits with 0 if the file matches the declaration, and 1 if it differs or is missing. Errors exit with 1.
+- An unlisted command exits with 1.
 - `check --warn` always exits with 0.
 
-When `--env` is omitted, `setup` continues with the environment value in an existing file if it is supported. Otherwise, it uses the first value in `environment.values`. `check` and `guide` use the first value. A new file records the selected environment.
+When `--env` is omitted, `setup` and `tidy` continue with the environment value in an existing file if it is supported. Otherwise, they use the first value in `environment.values`. `check`, `guide`, and `example` use the first value. A new file records the selected environment.
 
 ## Field declarations
 
@@ -50,7 +56,7 @@ When `--env` is omitted, `setup` continues with the environment value in an exis
 | --- | --- | --- |
 | `fields` | `Record<string, EnvField>` | Environment variable keys and their field settings. |
 | `title` | `string` | Title shown in the editor. |
-| `groupHeaders` | `Record<string, string>` | Group header text used in files and guidance. |
+| `groupHeaders` | `Record<string, string>` | Title line for each group file header and text displayed in guidance. It does not need a leading `#`. |
 | `environment` | `{ key, values }` | Runtime environment key and its allowed values. |
 | `defaultFiles` | `string[]` or `(env) => string[]` | Files read when `--file` is omitted. A function receives the selected environment. |
 | `recommendations` | `{ when or env, keys, purpose }[]` | Fields recommended when a feature is enabled or in a specified environment, but not required. |
@@ -203,28 +209,132 @@ The editor shows feature switches, keys in the current group, and help on one sc
 
 ### File handling
 
-- By default, existing comments, order, and unregistered keys are preserved. New files have a `# [Group name]` header for each group, or the header from `groupHeaders`.
+- By default, existing comments, order, and unregistered keys are preserved. New files have a three-line header for each group: divider, title, divider. The divider is `# ` followed by 58 `=` characters, and the title is the group name or the text from `groupHeaders`. The `# [Group name]` headers written by 0.1.0 are replaced with the new header when you run `tidy` or `setup --clean`.
 - Retired keys and optional keys cleared of their values are moved under `# --- setup-env: <reason> (<YYYY-MM-DD>) ---` at the end of the file as comments. The reasons are `코드에서 읽지 않는 키` (Key not read by the code) and `기본값 사용` (Using the default), respectively. Cleared keys keep their names but not their values.
-- `--clean` rewrites fields in group order. Comments and retired keys remain only in the original backup. Other unregistered keys are grouped under `# [기타] 사용자 설정` (Other user settings). Saving stops if a line cannot be parsed, keys are duplicated, or values differ before and after cleanup.
+- `--clean` rewrites fields in group order. Comments and retired keys remain only in the original backup. Other unregistered keys are grouped under a `등록하지 않은 키` (unregistered keys) header. `tidy` performs the same cleanup without prompting. Saving stops if a line cannot be parsed, keys are duplicated, or values differ before and after cleanup.
 - When saving an existing file, envpanel backs it up as `<file>.bak-<UTC timestamp>`, for example, `.env.bak-2026-12-16T01-02-03-456Z`. It writes a temporary file in the same directory and then replaces the target. If the target changes while setup is running, it stops without overwriting it.
 - New files and backups have permission `0600`. Existing file permissions and ownership are preserved, and the backup retains the original owner.
-- Only regular files are handled. Symbolic links and `.env.example` are rejected. If there are no changes, the file is not written.
+- `setup` and `tidy` handle only regular files. Symbolic links and `.env.example` are rejected. If there are no changes, the file is not written.
 - Renaming an old name changes only the key name on that line. Its value and quotes stay the same. If a line for the new name already exists, its value is filled and the old line is commented out without its value under the reason `새 이름으로 옮김` (Moved to the new name).
 - Files read only are never written.
 - After saving, if the target file or backup is inside a git repository and git does not ignore it, envpanel prints `git에서 무시되지 않는 파일입니다. 커밋하지 않도록 주의하세요: <파일>` (This file is not ignored by git. Take care not to commit it: <file>). Saving continues. The check is skipped if git is unavailable or the file is outside a repository.
+
+## Tidying and example files
+
+### tidy
+
+`tidy` rewrites the target file without prompting, using the same method as `setup --clean`.
+
+- Renames old names (`renamedFrom`) to their new names.
+- Removes optional fields with empty values. The app uses the default. Empty required fields are kept.
+- Removes retired keys and comments, including commented-out key lines. Removed lines remain only in the original backup.
+- Groups keys in declaration order and collects unregistered keys under a `등록하지 않은 키` (unregistered keys) header.
+- If a line cannot be parsed, a key is duplicated, or a value differs before and after tidying, it leaves the file unchanged and stops.
+- Repeated `--file` options tidy only the first file. The other files are read only for values used to determine required fields.
+- Missing files, symbolic links, and `.env.example` are rejected.
+- If there are no changes, the file is not written. Reports show key names but never values.
+
+With the README quick start configuration and this `.env`:
+
+<!-- envpanel:input tidy-preview .env -->
+
+```dotenv
+MAIL_ENABLED=true
+# Value from the ops team
+SMTP_PASSWORD=app-password
+PORT=
+NODE_OPTIONS=--max-old-space-size=4096
+SESSION_SECRET=local-session-secret
+```
+
+Output of `node env.cjs tidy --dry-run`:
+
+<!-- envpanel:output tidy-preview -->
+
+```text
+정리 미리 보기: .env (저장하지 않음)
+  빈 값 제거 — PORT (기본값 8080 사용)
+  주석 제거 — 1줄
+  등록하지 않은 키 — NODE_OPTIONS (맨 아래로 이동)
+```
+
+Without `--dry-run`, the first line is `정리 완료: .env` and the last line is `원본 백업: .env.bak-<UTC 시각>`. The tidied `.env` is:
+
+<!-- envpanel:output tidy-result -->
+
+```text
+# ==========================================================
+# Server
+# ==========================================================
+SESSION_SECRET=local-session-secret
+
+# ==========================================================
+# Mail
+# ==========================================================
+MAIL_ENABLED=true
+SMTP_PASSWORD=app-password
+
+# ==========================================================
+# 등록하지 않은 키
+# ==========================================================
+NODE_OPTIONS=--max-old-space-size=4096
+```
+
+### example
+
+`example` generates example file contents from the declaration. It does not read `.env`, so it works even when no values exist.
+
+- It adds the same headers as `tidy` for each group, and a `# [required condition] description` comment for each field. The descriptions are the format rules and guidance shown by `guide`.
+- Required fields and the environment key use active lines (`KEY=`); optional fields use commented lines (`# KEY=`). An empty active line for an optional field makes the app read an empty string instead of using its default.
+- Public defaults are used as values. Values are left empty when there is no default or when the field is secret. The selected environment is used for the environment key.
+- Required conditions are evaluated for the environment selected by `--env`.
+- `--write` saves to `.env.example` or a file specified by `--file`. The filename must end in `.example`; directories and symbolic links are rejected. If the contents match, the file is not written; otherwise it is overwritten without a backup.
+- `--check` compares the file with the declaration. Line ending differences (LF and CRLF) are ignored.
+
+Output of `node env.cjs example` with the README quick start configuration:
+
+<!-- envpanel:output example-quick-start -->
+
+```text
+# ==========================================================
+# Server
+# ==========================================================
+# [생략 가능] HTTP port
+# PORT=8080
+
+# [필수] 필수값이 비어 있으면 자동 생성합니다. 기존 값은 유지합니다.
+SESSION_SECRET=
+
+# ==========================================================
+# Mail
+# ==========================================================
+# [생략 가능] true 또는 false
+# MAIL_ENABLED=false
+
+# [MAIL_ENABLED=true일 때 필수] 준비 방법: Create an app password in your mail provider's SMTP settings.
+# SMTP_PASSWORD=
+```
+
+In CI, check that the example file matches the declaration:
+
+```yaml
+- run: node env.cjs example --check
+```
 
 ## Programmatic use
 
 The package is CommonJS and can also be imported from ESM with `import { createEnvTool } from 'envpanel'`. Type declarations are included.
 
-`createEnvTool(config)` returns `setup`, `check`, `guide`, and `cli`. All options are optional. The default target is `.env` in the current directory, or the `defaultFiles` list when declared.
+`createEnvTool(config)` returns `setup`, `check`, `guide`, `tidy`, `example`, and `cli`. All options are optional. The default target is `.env` in the current directory, or the `defaultFiles` list when declared.
 
 | Function | Signature and result |
 | --- | --- |
 | `guide` | `guide({ env?, key? })` returns an array of guidance strings (`string[]`). |
 | `check` | `check({ rootDir?, file?, files?, env? })` returns `EnvCheckResult`, with `env`, `file`, `files`, `fileExists`, `fileProblems`, `switches`, `features`, `warnings`, `validationIssues`, `missingCodeKeys`, `missingRequiredKeys`, `missingHelp`, `missingCodeKeyGroups`, `legacyKeys`, `libraryKeys`, `unusedKeys`, and `retiredKeys`. `files` lists files read; `fileProblems` has `{ file, reason }` (`missing`, `directory`, `not-file`); `features` has `{ name, keys, state, missing }` (`on`, `partial`, `off`); and `legacyKeys` has `{ key, preferred }`. |
 | `setup` | `setup({ rootDir?, file?, files?, env?, clean?, mode?, prompts?, output?, terminal? })` returns `Promise<{ changed, backupFile?, check }>`. |
-| `cli` | `cli(command, args = process.argv.slice(2))` prints the result and sets `process.exitCode`. command is `setup`, `check`, or `guide`. |
+| `tidy` | `tidy({ rootDir?, file?, files?, env?, dryRun? })` returns `TidyResult`, with `env`, `file`, `changed`, `written`, `backupFile`, `renamed`, `blankRemoved`, `retiredRemoved`, `commentLinesRemoved`, `unregisteredKeys`, and `warnings`. `renamed` has `{ key, preferred }`; `blankRemoved` has `{ key, fallback? }`. It contains no file values. It throws if the target is missing or cannot be tidied. |
+| `example` | `example({ env? })` returns the example file contents as a string. It does not read or write files. |
+| `cli` | `cli(command, args = process.argv.slice(2))` prints the result and sets `process.exitCode`. command is `setup`, `check`, `guide`, `tidy`, or `example`. An unlisted command prints an error and sets `process.exitCode` to 1. |
 
 `prompts` is a `SetupPrompts` object with `input`, `password`, `select`, `checkbox`, and `confirm` functions. `output` is a function that prints a line, defaulting to `console.log`. `terminal` accepts editor input, output, and an abort signal as `{ stdin, stdout, signal }`.
 
@@ -234,6 +344,9 @@ Helper functions:
 | --- | --- |
 | `envCheckPassed(result)` | A `boolean` indicating whether the check passed. |
 | `formatCheckReport(result, verbose?)` | Check report lines as `string[]`. |
+| `missingCheckPassed(result)` | A `boolean` indicating there are no missing required keys or file problems. It ignores format errors. |
+| `formatMissingReport(result)` | `check --missing` report lines as `string[]`. |
+| `formatTidyReport(result)` | `tidy` report lines as `string[]`. |
 | `randomSecret()` | A Base64URL string from 32 random bytes. |
 | `parseEnvFile(text)` | An `EnvFile` that preserves comments when edited. |
 | `formatValue(value)` | A representation dotenv reads back as the same value. |
@@ -242,7 +355,7 @@ Helper functions:
 | `unitLabel(unit)`, `switchStates(value)` | Return the unit label and switch states. |
 | `valueFromJoi(description)` | Returns `{ value?, default? }` from Joi description JSON. |
 
-Main types: `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, and `Values`.
+Main types: `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, and `Values`.
 
 ## Development
 

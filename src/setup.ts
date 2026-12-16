@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { checkbox, confirm, input, password, select } from '@inquirer/prompts';
-import { parseEnvFile } from './env-file';
+import { parseEnvFile, SECTION_DIVIDER } from './env-file';
 import { formatCheckReport, readEnvFiles, resolveEnvFiles, runCheck, type EnvCheckResult } from './check';
 import { displayTarget, hasValue, Project } from './project';
 import { gitIgnoreWarnings } from './git';
@@ -40,10 +40,16 @@ export function buildSetupFile(
   }
   const originalValues = document.activeValues();
   const mergedValues = { ...(options.readOnlyValues ?? {}), ...values };
-  const hasGroupHeader = document.lines[0]?.raw.trim() && project.groups.some(
-    (group) => (group.sectionComment ?? `# [${group.name}]`) === document.lines[0].raw.trim(),
-  );
-  const alreadyGrouped = !!(options.clean || hasGroupHeader) && document.groupedText(project.groups, new Set()) === originalText;
+  const firstLine = document.lines[0]?.raw.replace(/(?:\r\n|\r|\n)$/, '').trim();
+  const hasGroupHeader = firstLine === SECTION_DIVIDER;
+  let alreadyGrouped = false;
+  if (options.clean || hasGroupHeader) {
+    try {
+      alreadyGrouped = document.groupedText(project.groups, new Set()) === originalText;
+    } catch {
+      alreadyGrouped = false;
+    }
+  }
 
   for (const key of project.keys) {
     const previous = originalValues.get(key);
@@ -77,7 +83,7 @@ export function buildSetupFile(
   return { contents, actions, retiredKeys, blankKeys };
 }
 
-function renameDocument(document: ReturnType<typeof parseEnvFile>, oldKey: string, newKey: string, today: string): void {
+export function renameDocument(document: ReturnType<typeof parseEnvFile>, oldKey: string, newKey: string, today: string): void {
   const oldValue = document.activeValues().get(oldKey);
   if (oldValue === undefined) return;
   if (document.activeKeys().has(newKey)) {
@@ -87,7 +93,7 @@ function renameDocument(document: ReturnType<typeof parseEnvFile>, oldKey: strin
   } else document.rename(oldKey, newKey);
 }
 
-function findRenameCandidates(
+export function findRenameCandidates(
   project: Project,
   document: ReturnType<typeof parseEnvFile>,
   readOnlyValues: Values,

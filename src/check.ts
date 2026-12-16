@@ -175,6 +175,29 @@ export function envCheckPassed(result: EnvCheckResult): boolean {
   return result.fileExists && !result.fileProblems.length && !result.missingRequiredKeys.length && !result.validationIssues.length;
 }
 
+export function missingCheckPassed(result: EnvCheckResult): boolean {
+  return result.fileExists && !result.fileProblems.length && !result.missingRequiredKeys.length;
+}
+
+function fileProblemReason(reason: EnvFileProblem['reason']): string {
+  return reason === 'missing'
+    ? '없습니다'
+    : reason === 'directory'
+      ? '디렉터리입니다'
+      : '일반 파일이 아닙니다';
+}
+
+export function formatMissingReport(result: EnvCheckResult): string[] {
+  const lines = result.fileProblems.map(
+    (problem) => `파일 문제 — ${problem.file} (${fileProblemReason(problem.reason)})`,
+  );
+  if (!result.fileExists) lines.push('파일이 없습니다. 대화형 설정으로 생성하세요.');
+  lines.push(result.missingRequiredKeys.length
+    ? `필수 항목 누락 ${result.missingRequiredKeys.length}개 — ${result.missingRequiredKeys.join(', ')}`
+    : '필수 항목 누락 없음');
+  return lines;
+}
+
 export function formatCheckReport(result: EnvCheckResult, verbose = false): string[] {
   const switches = result.switches.map(
     (item) => `${item.name} ${item.enabled ? '켜짐' : '꺼짐'} (${item.key})`,
@@ -184,12 +207,7 @@ export function formatCheckReport(result: EnvCheckResult, verbose = false): stri
     `파일 ${shownFiles}${result.env ? `, 환경 ${result.env}` : ''}${switches.map((item) => `, ${item}`).join('')}`,
   ];
   for (const problem of result.fileProblems) {
-    const reason = problem.reason === 'missing'
-      ? '없습니다'
-      : problem.reason === 'directory'
-        ? '디렉터리입니다'
-        : '일반 파일이 아닙니다';
-    lines.push(`파일 문제 — ${problem.file} (${reason})`);
+    lines.push(`파일 문제 — ${problem.file} (${fileProblemReason(problem.reason)})`);
   }
   if (!result.fileExists) lines.push('파일이 없습니다. 대화형 설정으로 생성하세요.');
   if (envCheckPassed(result)) lines.push('필수 항목과 형식 검사 통과');

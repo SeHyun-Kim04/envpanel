@@ -48,7 +48,6 @@ module.exports = tool
 
 if (require.main === module) {
   const [command = 'setup', ...args] = process.argv.slice(2)
-  if (!['setup', 'check', 'guide'].includes(command)) throw new Error('setup, check, guide 중 하나를 선택하세요.')
   void tool.cli(command, args)
 }
 ```
@@ -58,6 +57,9 @@ node env.cjs guide                # 항목별 안내. 파일을 읽지 않습니
 node env.cjs guide SMTP_PASSWORD  # 한 항목만 안내
 node env.cjs setup                # 대화형 설정
 node env.cjs check --verbose      # 누락과 형식 점검
+node env.cjs check --missing      # 필수 항목 누락만 한 줄로
+node env.cjs tidy                 # 그룹 순서로 정리. 원본은 백업
+node env.cjs example --write      # 선언으로 .env.example 생성
 ```
 
 `node env.cjs guide`의 출력입니다.
@@ -80,6 +82,8 @@ node env.cjs check --verbose      # 누락과 형식 점검
 
 `package.json` 스크립트에 등록해 쓰면 편합니다. 개발 서버를 막지 않고 누락만 알리려면 `"predev": "node env.cjs check --warn"`처럼 씁니다. `module.exports`로 내보낸 설정은 다른 스크립트에서 `require('./env.cjs')`로 다시 쓸 수 있습니다.
 
+`node env.cjs tidy`는 기존 `.env`를 선언의 그룹 순서로 다시 쓰고 값이 빈 생략 가능 항목, 주석, 폐기 키를 지웁니다. 저장 전에 원본을 백업하며 `--dry-run`은 바뀔 내용만 보여 줍니다. `node env.cjs example --write`는 선언으로 `.env.example`을 만들고, CI에서 `node env.cjs example --check`를 실행하면 예시 파일이 선언과 어긋날 때 실패합니다. 결과 예는 [GUIDE.md](GUIDE.md#정리와-예시-파일)에 있습니다.
+
 ## 주요 필드 옵션
 
 | 옵션 | 설명 |
@@ -98,6 +102,7 @@ node env.cjs check --verbose      # 누락과 형식 점검
 
 - 비밀값 보관이나 동기화 서비스가 아닙니다. 값은 지정한 로컬 파일에만 기록하며 네트워크를 쓰지 않습니다.
 - `check`는 파일만 읽습니다. `process.env`는 보지 않으며 파일이 없으면 실패입니다.
+- `tidy`는 주석을 지웁니다. 지운 줄은 원본 백업에만 남습니다.
 - 전역 실행 파일(`bin`)이 없습니다. 위 예처럼 프로젝트에 스크립트를 둡니다.
 - 화면과 안내 문구는 한국어만 지원합니다.
 

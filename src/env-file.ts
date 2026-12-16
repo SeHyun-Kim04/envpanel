@@ -3,6 +3,21 @@ import type { EnvKeyGroup } from './types';
 
 export type EnvLineKind = 'blank' | 'comment' | 'active' | 'commented' | 'other';
 
+export const SECTION_DIVIDER = '# ' + '='.repeat(58);
+
+export function sectionTitle(group: EnvKeyGroup): string {
+	return group.sectionComment ?? group.name;
+}
+
+export function sectionHeaderLines(title: string): string[] {
+	const lines = title.split(/\r\n|\r|\n/).map((line) => {
+		const body = line.replace(/^\s*#\s*/, '').trimEnd();
+		const safeBody = /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(body) ? `> ${body}` : body;
+		return safeBody ? `# ${safeBody}` : '#';
+	});
+	return [SECTION_DIVIDER, ...lines, SECTION_DIVIDER];
+}
+
 export interface EnvLine {
 	raw: string;
 	kind: EnvLineKind;
@@ -54,10 +69,10 @@ export class EnvFile {
 		for (const group of groups) {
 			const keys = group.keys.filter((key) => rows.has(key));
 			if (!keys.length) continue;
-			blocks.push([group.sectionComment ?? `# [${group.name}]`, ...keys.map((key) => rows.get(key))].join(eol));
+			blocks.push([...sectionHeaderLines(sectionTitle(group)), ...keys.map((key) => rows.get(key))].join(eol));
 			for (const key of keys) rows.delete(key);
 		}
-		if (rows.size) blocks.push(['# [기타] 사용자 설정', ...rows.values()].join(eol));
+		if (rows.size) blocks.push([...sectionHeaderLines('등록하지 않은 키'), ...rows.values()].join(eol));
 		const text = blocks.join(eol + eol) + eol;
 		const next = dotenv.parse(text);
 		if (Object.keys(values).length !== Object.keys(next).length || Object.keys(values).some((key) => values[key] !== next[key])) {

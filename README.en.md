@@ -50,7 +50,6 @@ module.exports = tool
 
 if (require.main === module) {
   const [command = 'setup', ...args] = process.argv.slice(2)
-  if (!['setup', 'check', 'guide'].includes(command)) throw new Error('Choose setup, check, or guide.')
   void tool.cli(command, args)
 }
 ```
@@ -60,6 +59,9 @@ node env.cjs guide                # Guidance for every key. Does not read the fi
 node env.cjs guide SMTP_PASSWORD  # Guidance for one key
 node env.cjs setup                # Interactive setup
 node env.cjs check --verbose      # Check for missing values and format errors
+node env.cjs check --missing      # Only missing required keys, on one line
+node env.cjs tidy                 # Rewrite in group order, backing up the original
+node env.cjs example --write      # Generate .env.example from the declaration
 ```
 
 Output of `node env.cjs guide`. The tool's own text is Korean; group names, descriptions, and source text come from the configuration above.
@@ -82,6 +84,8 @@ Output of `node env.cjs guide`. The tool's own text is Korean; group names, desc
 
 Register the commands as `package.json` scripts. To report missing values without blocking the development server, use `"predev": "node env.cjs check --warn"`. Because the configuration is exported with `module.exports`, other scripts can reuse it with `require('./env.cjs')`.
 
+`node env.cjs tidy` rewrites an existing `.env` in the declaration's group order and removes empty optional values, comments, and retired keys. It backs up the original before saving; `--dry-run` shows only what would change. `node env.cjs example --write` creates `.env.example` from the declaration. In CI, run `node env.cjs example --check` to fail when the example file has drifted from the declaration. See [GUIDE.en.md](GUIDE.en.md#tidying-and-example-files) for output examples.
+
 ## Main field options
 
 | Option | Description |
@@ -100,6 +104,7 @@ All options, command options and exit codes, setup behavior, file handling, and 
 
 - envpanel is not a secret storage or synchronization service. Values are written only to the specified local file, and no network requests are made.
 - `check` reads only the file. It does not inspect `process.env`, and a missing file fails the check.
+- `tidy` removes comments. Removed lines remain only in the original file's backup.
 - There is no global executable (`bin`). Keep a script in your project as shown above.
 
 ## Contributing
