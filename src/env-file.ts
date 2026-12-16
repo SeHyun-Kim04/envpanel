@@ -1,0 +1,329 @@
+import * as dotenv from 'dotenv';
+import type { EnvKeyGroup } from './types';
+
+export type EnvLineKind = 'blank' | 'comment' | 'active' | 'commented' | 'other';
+
+export interface EnvLine {
+	raw: string;
+	kind: EnvLineKind;
+	key?: string;
+	line: number;
+}
+
+export class EnvFile {
+	private constructor(private text: string, readonly lines: EnvLine[]) {}
+
+	static parse(text: string): EnvFile {
+		const lines: EnvLine[] = [];
+		const chunks = splitLines(text);
+		for (let index = 0; index < chunks.length; index++) {
+			const raw = chunks[index];
+			const lineNumber = index + 1;
+			const classified = classifyLine(raw, lineNumber);
+			if ((classified.kind === 'active' || classified.kind === 'commented') && hasUnclosedQuotedValue(raw, classified.kind)) {
+				const quote = quoteFor(raw, classified.kind);
+				let combined = raw;
+				while (quote && !hasClosingQuote(combined, quote) && index + 1 < chunks.length) combined += chunks[++index];
+				lines.push({ ...classified, raw: combined });
+			} else lines.push(classified);
+		}
+		return new EnvFile(text, lines);
+	}
+
+	toString(): string {
+		return this.text;
+	}
+
+	/** 명시적으로 정리할 때만 사용한다. 기존 주석과 폐기된 키는 원본 백업에 남긴다. */
+	groupedText(groups: EnvKeyGroup[], retired: Set<string>): string {
+		const values = dotenv.parse(this.text);
+		const rows = new Map<string, string>();
+		for (const line of this.lines) {
+			if (line.kind === 'other') throw new Error(`${line.line}행을 해석할 수 없어 정리를 중단합니다.`);
+			if (line.kind === 'active' && line.key) {
+				if (rows.has(line.key)) throw new Error(`${line.key} 항목이 중복되어 정리를 중단합니다.`);
+				rows.set(line.key, stripLineEnding(line.raw));
+			}
+		}
+		for (const key of retired) {
+			rows.delete(key);
+			delete values[key];
+		}
+		const eol = this.preferredLineEnding();
+		const blocks: string[] = [];
+		for (const group of groups) {
+			const keys = group.keys.filter((key) => rows.has(key));
+			if (!keys.length) continue;
+			blocks.push([group.sectionComment ?? `# [${group.name}]`, ...keys.map((key) => rows.get(key))].join(eol));
+			for (const key of keys) rows.delete(key);
+		}
+		if (rows.size) blocks.push(['# [기타] 사용자 설정', ...rows.values()].join(eol));
+		const text = blocks.join(eol + eol) + eol;
+		const next = dotenv.parse(text);
+		if (Object.keys(values).length !== Object.keys(next).length || Object.keys(values).some((key) => values[key] !== next[key])) {
+			throw new Error('정리 후 설정값이 달라져 저장을 중단합니다.');
+		}
+		return text;
+	}
+
+	activeValues(): Map<string, string> {
+		const parsed = dotenv.parse(this.text);
+		const active = this.activeKeys();
+		const values = new Map<string, string>();
+		for (const key of active) if (Object.prototype.hasOwnProperty.call(parsed, key)) values.set(key, parsed[key]);
+		return values;
+	}
+
+	activeKeys(): Set<string> {
+		return new Set(this.lines.filter((line) => line.kind === 'active' && line.key).map((line) => line.key as string));
+	}
+
+	commentedKeys(): Set<string> {
+		return new Set(this.lines.filter((line) => line.kind === 'commented' && line.key).map((line) => line.key as string));
+	}
+
+	allKeys(): Set<string> {
+		return new Set([...this.activeKeys(), ...this.commentedKeys()]);
+	}
+
+	hasKey(key: string, kind?: 'active' | 'commented'): boolean {
+		return this.lines.some((line) => line.key === key && (kind ? line.kind === kind : line.kind === 'active' || line.kind === 'commented'));
+	}
+
+	setValue(key: string, value: string): void {
+		const formatted = formatValue(value);
+		const active = this.lineRanges().reverse().find(({ line }) => line.kind === 'active' && line.key === key);
+		if (active) {
+			const content = stripLineEnding(active.line.raw);
+			const prefix = content.match(/^(\s*(?:export\s+)?)[A-Za-z_][A-Za-z0-9_]*\s*=/)?.[1] ?? '';
+			this.replaceRange(active.start, active.end, `${prefix}${key}=${formatted}${lineEnding(active.line.raw)}`);
+			return;
+		}
+		const commented = this.lineRanges().find(({ line }) => line.kind === 'commented' && line.key === key);
+		if (commented) {
+			const content = stripLineEnding(commented.line.raw);
+			const match = content.match(/^(\s*)#\s*(export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=/);
+			const prefix = `${match?.[1] ?? ''}${match?.[2] ?? ''}`;
+			this.replaceRange(commented.start, commented.end, `${prefix}${key}=${formatted}${lineEnding(commented.line.raw)}`);
+			return;
+		}
+
+		const separator = groupPrefix(key);
+		const ranges = this.lineRanges();
+		const groupLine = [...ranges].reverse().find(({ line }) =>
+			(line.kind === 'active' || line.kind === 'commented') && line.key?.startsWith(separator),
+		);
+		const eol = this.preferredLineEnding();
+		const inserted = `${key}=${formatted}${eol}`;
+		if (groupLine) {
+			const needsEol = !hasLineEnding(groupLine.line.raw);
+			this.replaceRange(groupLine.end, groupLine.end, `${needsEol ? eol : ''}${inserted}`);
+			return;
+		}
+		const gap = this.text.length === 0 ? '' : endsWithBlankLine(this.text) ? '' : `${hasLineEnding(this.text) ? '' : eol}${eol}`;
+		this.replaceRange(this.text.length, this.text.length, `${gap}${inserted}`);
+	}
+
+	rename(oldKey: string, newKey: string): boolean {
+		if (!/^[A-Z][A-Z0-9_]*$/.test(newKey)) throw new Error('잘못된 env 키 이름입니다.');
+		const active = this.lineRanges().find(({ line }) => line.kind === 'active' && line.key === oldKey);
+		if (!active) return false;
+		const content = stripLineEnding(active.line.raw);
+		const replaced = content.replace(/^(\s*(?:export\s+)?)[A-Za-z_][A-Za-z0-9_]*(?=\s*=)/, (_whole, prefix: string) => `${prefix}${newKey}`);
+		this.replaceRange(active.start, active.end, `${replaced}${lineEnding(active.line.raw)}`);
+		return true;
+	}
+
+	commentOut(keys: Iterable<string>, date: string, reason = '코드에서 읽지 않는 키', redactValues = false): string[] {
+		const requested = new Set(keys);
+		const selected = this.lineRanges().filter(({ line }) => line.kind === 'active' && line.key && requested.has(line.key));
+		if (!selected.length) return [];
+		const moved = selected.map(({ line }) => line.raw);
+		let nextText = this.text;
+		for (const entry of [...selected].reverse()) nextText = `${nextText.slice(0, entry.start)}${nextText.slice(entry.end)}`;
+		this.text = nextText;
+		this.refreshLines();
+
+		const eol = this.preferredLineEnding();
+		const header = `# --- setup-env: ${reason} (${date}) ---`;
+		const movedLines = moved.map((raw, index) => {
+			const key = selected[index]?.line.key;
+			const valueRedacted = redactValues && key
+				? raw.replace(new RegExp(`^(\\s*(?:export\\s+)?${escapeRegExp(key)}\\s*=).*$`), '$1')
+				: raw;
+			return prefixEveryLine(valueRedacted, '# ');
+		}).join('');
+		const ranges = this.lineRanges();
+		const existingHeader = ranges.find(({ line }) => stripLineEnding(line.raw) === header);
+		if (existingHeader) {
+			let insertion = existingHeader.end;
+			for (const range of ranges) {
+				if (range.start < existingHeader.end) continue;
+				const content = stripLineEnding(range.line.raw);
+				if (range.start === existingHeader.start) continue;
+				if (!content.trim() || (content.startsWith('# --- setup-env:') && content !== header)) break;
+				insertion = range.end;
+			}
+			const separator = insertion > existingHeader.end && !hasLineEnding(this.text.slice(0, insertion)) ? eol : '';
+			this.replaceRange(insertion, insertion, `${separator}${movedLines}`);
+		} else {
+			const gap = this.text.length === 0 ? '' : endsWithBlankLine(this.text) ? '' : `${hasLineEnding(this.text) ? '' : eol}${eol}`;
+			this.replaceRange(this.text.length, this.text.length, `${gap}${header}${eol}${movedLines}`);
+		}
+		return selected.map(({ line }) => line.key as string);
+	}
+
+	appendBlock(block: string): void {
+		if (!block) return;
+		const separator = this.text.length === 0 ? '' : this.text.endsWith('\n') || this.text.endsWith('\r') ? '' : '\n';
+		const blankLine = this.text.length > 0 && !/(?:\r?\n){2}$/.test(this.text) ? '\n' : '';
+		this.text = `${this.text}${separator}${blankLine}${block}`;
+		if (!this.text.endsWith('\n') && !this.text.endsWith('\r')) this.text += '\n';
+		const reparsed = EnvFile.parse(this.text);
+		this.lines.splice(0, this.lines.length, ...reparsed.lines);
+	}
+
+	private lineRanges(): { line: EnvLine; start: number; end: number }[] {
+		let offset = 0;
+		return this.lines.map((line) => {
+			const start = offset;
+			offset += line.raw.length;
+			return { line, start, end: offset };
+		});
+	}
+
+	private replaceRange(start: number, end: number, value: string): void {
+		this.text = `${this.text.slice(0, start)}${value}${this.text.slice(end)}`;
+		this.refreshLines();
+	}
+
+	private refreshLines(): void {
+		const reparsed = EnvFile.parse(this.text);
+		this.lines.splice(0, this.lines.length, ...reparsed.lines);
+	}
+
+	private preferredLineEnding(): string {
+		return this.lines.map((line) => line.raw.match(/\r\n|\n|\r/)?.[0]).find(Boolean) ?? '\n';
+	}
+}
+
+function escapeRegExp(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function parseEnvFile(text: string): EnvFile {
+	return EnvFile.parse(text);
+}
+
+export function formatValue(value: string): string {
+	const candidates: string[] = [];
+	if (/^[A-Za-z0-9_\-.,:/@+=%]*$/.test(value)) candidates.push(value);
+	if (!value.includes("'") && !/[\r\n]/.test(value)) candidates.push(`'${value}'`);
+	if (/[\r\n]/.test(value) && !value.includes('"') && !value.includes('\\n')) {
+		const escaped = value.replace(/\r\n/g, '\\r\\n').replace(/\r/g, '\\r').replace(/\n/g, '\\n');
+		candidates.push(`"${escaped}"`);
+	}
+	if (!value.includes('`')) candidates.push(`\`${value}\``);
+	for (const candidate of candidates) {
+		if (dotenv.parse(`K=${candidate}`).K === value) return candidate;
+	}
+	throw new Error('지원하지 않는 값 형식');
+}
+
+function stripLineEnding(value: string): string {
+	return value.replace(/(?:\r\n|\n|\r)$/, '');
+}
+
+function lineEnding(value: string): string {
+	return value.match(/(?:\r\n|\n|\r)$/)?.[0] ?? '';
+}
+
+function hasLineEnding(value: string): boolean {
+	return /(?:\r\n|\n|\r)$/.test(value);
+}
+
+function endsWithBlankLine(value: string): boolean {
+	return /(?:\r\n|\n|\r){2}$/.test(value);
+}
+
+function groupPrefix(key: string): string {
+	const separator = key.indexOf('_');
+	return separator < 0 ? key : key.slice(0, separator + 1);
+}
+
+function prefixEveryLine(value: string, prefix: string): string {
+	let result = '';
+	let start = 0;
+	for (let index = 0; index < value.length; index++) {
+		if (value[index] !== '\r' && value[index] !== '\n') continue;
+		if (value[index] === '\r' && value[index + 1] === '\n') index++;
+		result += `${prefix}${value.slice(start, index + 1)}`;
+		start = index + 1;
+	}
+	if (start < value.length) result += `${prefix}${value.slice(start)}`;
+	return result;
+}
+
+function splitLines(text: string): string[] {
+	if (!text) return [];
+	const lines: string[] = [];
+	let start = 0;
+	for (let index = 0; index < text.length; index++) {
+		if (text[index] !== '\n' && text[index] !== '\r') continue;
+		if (text[index] === '\r' && text[index + 1] === '\n') index++;
+		lines.push(text.slice(start, index + 1));
+		start = index + 1;
+	}
+	if (start < text.length) lines.push(text.slice(start));
+	return lines;
+}
+
+function classifyLine(raw: string, line: number): EnvLine {
+	const content = raw.replace(/(?:\r?\n|\r)$/, '');
+	if (!content.trim()) return { raw, kind: 'blank', line };
+	const commented = content.match(/^#\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+	if (commented) return { raw, kind: 'commented', key: commented[1], line };
+	const active = content.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+	if (active) return { raw, kind: 'active', key: active[1], line };
+	if (/^\s*#/.test(content)) return { raw, kind: 'comment', line };
+	return { raw, kind: 'other', line };
+}
+
+function valueStart(raw: string, kind: EnvLineKind): string | undefined {
+	const content = raw.replace(/(?:\r?\n|\r)$/, '');
+	const match = kind === 'commented'
+		? content.match(/^#\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/)
+		: content.match(/^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/);
+	return match?.[1];
+}
+
+function quoteFor(raw: string, kind: EnvLineKind): string | undefined {
+	const value = valueStart(raw, kind);
+	return value && ['"', "'", '`'].includes(value[0]) ? value[0] : undefined;
+}
+
+function hasUnclosedQuotedValue(raw: string, kind: EnvLineKind): boolean {
+	const quote = quoteFor(raw, kind);
+	return Boolean(quote && !hasClosingQuote(raw, quote));
+}
+
+function hasClosingQuote(text: string, quote: string): boolean {
+	let escaped = false;
+	let started = false;
+	for (const character of text) {
+		if (!started) {
+			if (character === quote) started = true;
+			continue;
+		}
+		if (escaped) {
+			escaped = false;
+			continue;
+		}
+		if (character === '\\') {
+			escaped = true;
+			continue;
+		}
+		if (character === quote) return true;
+	}
+	return false;
+}
