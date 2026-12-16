@@ -125,7 +125,7 @@ export class EnvFile {
 	}
 
 	rename(oldKey: string, newKey: string): boolean {
-		if (!/^[A-Z][A-Z0-9_]*$/.test(newKey)) throw new Error('잘못된 env 키 이름입니다.');
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(newKey)) throw new Error('잘못된 env 키 이름입니다.');
 		const active = this.lineRanges().find(({ line }) => line.kind === 'active' && line.key === oldKey);
 		if (!active) return false;
 		const content = stripLineEnding(active.line.raw);

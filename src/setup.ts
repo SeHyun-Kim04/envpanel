@@ -2,8 +2,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { checkbox, confirm, input, password, select } from '@inquirer/prompts';
 import { parseEnvFile } from './env-file';
-import { formatCheckReport, runCheck, type EnvCheckResult } from './check';
+import { formatCheckReport, readEnvFiles, resolveEnvFiles, runCheck, type EnvCheckResult } from './check';
 import { displayTarget, hasValue, Project } from './project';
+import { gitIgnoreWarnings } from './git';
 import { writeEnvFile } from './storage';
 import { EditorModel, type EditorFilePlan } from './editor/model';
 import { runEditor } from './editor/run';
@@ -21,12 +22,24 @@ export function buildSetupFile(
   project: Project,
   originalText: string,
   values: Values,
-  options: { fileExists: boolean; clean?: boolean; today?: string; retiredToComment?: readonly string[] },
+  options: {
+    fileExists: boolean;
+    clean?: boolean;
+    today?: string;
+    retiredToComment?: readonly string[];
+    renames?: ReadonlyMap<string, string>;
+    readOnlyValues?: Values;
+  },
 ): EditorFilePlan {
   const document = parseEnvFile(originalText);
-  const originalValues = document.activeValues();
   const actions = new Map<string, string>();
   const today = options.today ?? new Date().toISOString().slice(0, 10);
+  for (const [oldKey, newKey] of options.renames ?? []) {
+    renameDocument(document, oldKey, newKey, today);
+    actions.set(oldKey, `${newKey} 이름으로 변경`);
+  }
+  const originalValues = document.activeValues();
+  const mergedValues = { ...(options.readOnlyValues ?? {}), ...values };
   const hasGroupHeader = document.lines[0]?.raw.trim() && project.groups.some(
     (group) => (group.sectionComment ?? `# [${group.name}]`) === document.lines[0].raw.trim(),
   );
@@ -43,13 +56,13 @@ export function buildSetupFile(
       continue;
     }
     const explicitlyRemoved = !Object.prototype.hasOwnProperty.call(values, key);
-    const blankOptional = previous !== undefined && !hasValue(previous) && !project.required(key, values);
+    const blankOptional = previous !== undefined && !hasValue(previous) && !project.required(key, mergedValues);
     if (previous !== undefined && (explicitlyRemoved || blankOptional)) {
       for (const moved of document.commentOut([key], today, '기본값 사용', true)) actions.set(moved, '주석 처리');
     }
   }
 
-  const retiredKeys = [...document.activeKeys()].filter((key) => !project.keys.includes(key) && project.config.isRetired?.(key));
+  const retiredKeys = [...document.activeKeys()].filter((key) => project.isRetiredKey(key, mergedValues));
   if (options.clean) {
     for (const key of retiredKeys) actions.set(key, '백업에만 보관');
   } else {
@@ -64,9 +77,36 @@ export function buildSetupFile(
   return { contents, actions, retiredKeys, blankKeys };
 }
 
+function renameDocument(document: ReturnType<typeof parseEnvFile>, oldKey: string, newKey: string, today: string): void {
+  const oldValue = document.activeValues().get(oldKey);
+  if (oldValue === undefined) return;
+  if (document.activeKeys().has(newKey)) {
+    document.setValue(newKey, oldValue);
+    document.setValue(oldKey, '');
+    document.commentOut([oldKey], today, '새 이름으로 옮김', true);
+  } else document.rename(oldKey, newKey);
+}
+
+function findRenameCandidates(
+  project: Project,
+  document: ReturnType<typeof parseEnvFile>,
+  readOnlyValues: Values,
+): { key: string; preferred: string }[] {
+  const targetValues = Object.fromEntries(document.activeValues());
+  const merged = { ...readOnlyValues, ...targetValues };
+  const activeKeys = document.activeKeys();
+  const seenPreferred = new Set<string>();
+  return project.legacyInUse(merged).filter(({ key, preferred }) => {
+    if (!activeKeys.has(key) || !hasValue(targetValues[key]) || seenPreferred.has(preferred)) return false;
+    seenPreferred.add(preferred);
+    return true;
+  });
+}
+
 export async function setup(project: Project, options: SetupOptions): Promise<SetupResult> {
-  const root = path.resolve(options.rootDir ?? process.cwd());
-  const target = path.resolve(root, options.file ?? '.env');
+  const resolvedFiles = resolveEnvFiles(project, options);
+  const root = resolvedFiles.root;
+  const target = resolvedFiles.paths[0] ?? path.resolve(root, '.env');
   const output = options.output ?? console.log;
   const stat = fs.lstatSync(target, { throwIfNoEntry: false });
   if (stat && !stat.isFile())
@@ -75,6 +115,8 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     throw new Error('예시 파일 대신 실제 설정 파일을 지정하세요.');
   const originalText = stat ? fs.readFileSync(target, 'utf8') : '';
   const document = parseEnvFile(originalText);
+  const readOnly = readEnvFiles({ ...resolvedFiles, paths: resolvedFiles.paths.slice(1) });
+  const readOnlyValues = readOnly.values;
   const environment = project.config.environment;
   if (options.env === undefined && stat && environment) {
     const savedEnvironment = document.activeValues().get(environment.key);
@@ -96,6 +138,8 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     if ((cols < 80 || rows < 24) && mode !== 'editor') {
       (options.output ?? console.log)('터미널이 80×24보다 작아 한 항목씩 묻는 방식으로 진행합니다.');
     } else {
+      outputReadOnlyInfo();
+      const renameCandidates = findRenameCandidates(project, document, readOnlyValues);
       const model = new EditorModel({
         project,
         rootDir: root,
@@ -104,9 +148,14 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
         originalText,
         fileExists: !!stat,
         setEnvironmentKey: !stat,
-        buildFile: (values, activeProject, activeOriginalText, fileExists) => buildSetupFile(activeProject, activeOriginalText, values, {
+        readOnlyValues,
+        readOnlyFiles: readOnly.files,
+        renameCandidates,
+        buildFile: (values, activeProject, activeOriginalText, fileExists, renames) => buildSetupFile(activeProject, activeOriginalText, values, {
           fileExists,
           clean: options.clean,
+          renames,
+          readOnlyValues,
         }),
       });
       model.resize(cols, rows);
@@ -125,27 +174,40 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
       if (model.savedAny) {
         (options.output ?? console.log)(`저장 완료: ${displayTarget(root, target)}`);
         if (model.backupFile) (options.output ?? console.log)(`원본 백업: ${displayTarget(root, model.backupFile)}`);
+        outputGitWarnings([target, ...(model.backupFile ? [model.backupFile] : [])]);
       } else (options.output ?? console.log)('저장하지 않았습니다.');
-      const checkResult = runCheck(model.project, finalOptions);
+      const checkResult = runCheck(model.project, finalOptions, resolvedFiles);
       for (const line of formatCheckReport(checkResult)) (options.output ?? console.log)(line);
       return { changed: model.savedAny, ...(model.backupFile ? { backupFile: model.backupFile } : {}), check: checkResult };
     }
   }
   const prompts = options.prompts ?? DEFAULT_PROMPTS;
-  const actions = new Map<string, '추가' | '변경' | '자동 생성' | '주석 처리' | '백업에만 보관'>();
+  const actions = new Map<string, string>();
   const currentValues = () => Object.fromEntries(document.activeValues());
+  const mergedValues = (): Record<string, string> => ({ ...readOnlyValues, ...currentValues() });
   const { config, groups, keys, toggles, env } = project;
   const { fields } = config;
   const asked = new Set<string>(toggles);
-  const check = () => runCheck(project, options);
+  const check = () => runCheck(project, options, resolvedFiles);
   const today = new Date().toISOString().slice(0, 10);
   let protectedGenerationCancelled = false;
 
   output(
     `파일 ${displayTarget(root, target)}${env ? `, 환경 ${env}` : ''}, ${stat ? '기존 설정 수정' : '새 파일 만들기'}`,
   );
+  outputReadOnlyInfo();
   output('기존 값은 표시하지 않습니다. 저장 전까지 Ctrl+C로 취소할 수 있습니다.');
   if (options.clean && stat) output('정리할 때 기존 주석과 폐기된 키는 원본 백업에만 남깁니다.');
+  const renames = new Map<string, string>();
+  for (const { key, preferred } of findRenameCandidates(project, document, readOnlyValues)) {
+    if (!(await prompts.confirm({
+      message: `${key} 대신 ${preferred} 이름으로 바꿀까요? 값은 그대로 둡니다.`,
+      default: true,
+    }))) continue;
+    renameDocument(document, key, preferred, today);
+    renames.set(key, preferred);
+    actions.set(key, `${preferred} 이름으로 변경`);
+  }
   const initial = currentValues();
   if (environment) {
     asked.add(environment.key);
@@ -166,18 +228,26 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     });
     if (conditional.length) listKeys(`${key}=true일 때만 필수`, conditional);
     for (const line of project.help(key)) output(line);
+    const mergedBefore = mergedValues();
     const enabled = await prompts.confirm({
       message: `${fields[key].toggle} 기능을 사용할까요? (${key})`,
-      default: project.enabled(key, initial),
+      default: project.enabled(key, mergedBefore),
     });
-    if (!stat || initial[key] !== undefined || enabled !== project.enabled(key, initial)) {
+    const targetValue = currentValues()[key];
+    if (
+      targetValue === undefined &&
+      project.filled(key, readOnlyValues) &&
+      enabled === project.enabled(key, readOnlyValues)
+    ) continue;
+    if (!stat || targetValue !== undefined || enabled !== project.enabled(key, mergedBefore)) {
       setAndRecord(key, String(enabled));
     }
   }
 
   const values = currentValues();
-  const required = new Set(keys.filter((key) => project.required(key, values)));
-  const missing = [...required].filter((key) => !hasValue(values[key]));
+  const effective = mergedValues();
+  const required = new Set(keys.filter((key) => project.required(key, effective)));
+  const missing = [...required].filter((key) => !project.satisfied(key, effective));
   const manual = missing.filter((key) => !fields[key].generate || fields[key].protect);
   const automatic = missing.filter((key) => fields[key].generate && !fields[key].protect);
   output(`필수 ${required.size}개 중 ${required.size - missing.length}개 설정됨`);
@@ -195,20 +265,22 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   );
   for (const key of document.commentOut(blank, today, '기본값 사용', true)) actions.set(key, '주석 처리');
 
-  for (const key of automatic) generate(key);
+  for (const key of automatic) {
+    if (!project.satisfied(key, mergedValues())) generate(key);
+  }
   for (const group of groups) {
     const pending = group.keys.filter((key) => manual.includes(key));
     if (!pending.length) continue;
     output(`필수 항목: ${group.name}`);
     for (const key of pending) {
-      await askAndStore(key);
+      if (!project.satisfied(key, mergedValues())) await askAndStore(key);
       if (protectedGenerationCancelled) return cancelledResult();
     }
   }
   await repairInvalidValues();
   if (protectedGenerationCancelled) return cancelledResult();
 
-  for (const { purpose, keys: pending } of project.recommendations(currentValues())) {
+  for (const { purpose, keys: pending } of project.recommendations(mergedValues())) {
     listKeys(`${purpose} 시 필요 (생략 가능)`, pending);
     if (
       await prompts.confirm({
@@ -217,7 +289,22 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
       })
     ) {
       for (const key of pending) {
-        await askAndStore(key);
+        if (!project.satisfied(key, mergedValues())) await askAndStore(key);
+        if (protectedGenerationCancelled) return cancelledResult();
+      }
+    }
+  }
+
+  for (const feature of project.features(mergedValues()).filter((item) => item.state === 'partial')) {
+    listKeys(`${feature.name} 기능에 함께 필요 (생략 가능)`, feature.missing);
+    if (
+      await prompts.confirm({
+        message: `${feature.name} 기능에 필요한 값을 채울까요?`,
+        default: true,
+      })
+    ) {
+      for (const key of feature.missing) {
+        if (!project.satisfied(key, mergedValues())) await askAndStore(key);
         if (protectedGenerationCancelled) return cancelledResult();
       }
     }
@@ -249,7 +336,18 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
         pageSize: 12,
         choices: group.keys.map((key) => {
           const fallback = project.suggestion(key);
-          const status = hasValue(current[key]) ? '설정됨' : fallback ? `기본값 ${fallback}` : '미설정';
+          const merged = mergedValues();
+          const status = hasValue(current[key])
+            ? '설정됨'
+            : hasValue(readOnlyValues[key])
+              ? '다른 파일'
+              : project.filled(key, merged)
+                ? '옛 이름 사용'
+                : project.satisfied(key, merged)
+                  ? '대체 키 사용'
+                  : fallback
+                    ? `기본값 ${fallback}`
+                    : '미설정';
           return { name: `[${project.label(key)}] ${key} (${status})`, value: key };
         }),
       });
@@ -262,7 +360,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   await repairInvalidValues();
   if (protectedGenerationCancelled) return cancelledResult();
 
-  const retired = [...document.activeKeys()].filter((key) => !keys.includes(key) && config.isRetired?.(key));
+  const retired = [...document.activeKeys()].filter((key) => project.isRetiredKey(key, mergedValues()));
   if (options.clean) {
     for (const key of retired) actions.set(key, '백업에만 보관');
   } else if (
@@ -280,6 +378,8 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     clean: options.clean,
     today,
     retiredToComment: options.clean ? [] : retired.filter((key) => actions.get(key) === '주석 처리'),
+    renames,
+    readOnlyValues,
   });
   for (const [key, action] of filePlan.actions) if (!actions.has(key)) actions.set(key, action as '추가' | '변경' | '자동 생성' | '주석 처리' | '백업에만 보관');
   const contents = filePlan.contents;
@@ -299,6 +399,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   const backupFile = writeEnvFile(target, contents, stat ? originalText : undefined);
   output(`저장 완료: ${displayTarget(root, target)}`);
   if (backupFile) output(`원본 백업: ${displayTarget(root, backupFile)}`);
+  outputGitWarnings([target, ...(backupFile ? [backupFile] : [])]);
   return { changed: true, ...(backupFile ? { backupFile } : {}), check: report() };
 
   // 한글 레이블은 두 칸으로 계산하고 긴 키 목록은 키 사이에서만 줄을 바꾼다.
@@ -327,6 +428,22 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     return { changed: false, check: report() };
   }
 
+  function outputReadOnlyInfo(): void {
+    for (const problem of readOnly.fileProblems) {
+      const reason = problem.reason === 'missing'
+        ? '없습니다'
+        : problem.reason === 'directory'
+          ? '디렉터리입니다'
+          : '일반 파일이 아닙니다';
+      output(`파일 문제 — ${problem.file} (${reason}). 이 파일은 읽지 않고 진행합니다.`);
+    }
+    if (readOnly.files.length) output(`값만 읽는 파일: ${readOnly.files.join(', ')}`);
+  }
+
+  function outputGitWarnings(files: string[]): void {
+    for (const warning of gitIgnoreWarnings(root, files)) output(warning);
+  }
+
   function setAndRecord(key: string, value: string, action?: '자동 생성'): void {
     const previous = document.activeValues().get(key);
     if (fields[key].protect && hasValue(previous) && previous !== value) {
@@ -345,7 +462,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     const value = fields[key].generate!();
     if (
       !hasValue(value) ||
-      project.validate({ ...currentValues(), [key]: value }).some((issue) => issue.key === key)
+      project.validate({ ...mergedValues(), [key]: value }).some((issue) => issue.key === key)
     ) {
       throw new Error(`${key} 자동 생성값이 유효하지 않습니다. 생성 규칙을 확인하세요.`);
     }
@@ -354,7 +471,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
 
   async function repairInvalidValues(): Promise<void> {
     while (true) {
-      const issue = project.validate(currentValues())[0];
+      const issue = project.validate(mergedValues())[0];
       if (!issue) return;
       if (!keys.includes(issue.key) || toggles.includes(issue.key) || issue.key === environment?.key) {
         throw new Error(`검증 오류: ${issue.key} (${issue.message ?? issue.type})`);
@@ -372,16 +489,19 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     const current = currentValues();
     if (fields[key].protect && hasValue(current[key])) return;
     const keep = !repair && hasValue(current[key]);
+    const elsewhere = !repair && !keep && project.satisfied(key, mergedValues());
     const protectedKey = !!fields[key].protect;
     const secret = project.secret(key);
     const suggested = project.suggestion(key);
     const hint = keep
       ? '엔터로 기존 값 유지'
-      : protectedKey && fields[key].generate
-        ? '기존 암호화 키 입력'
-        : !required.has(key) && !suggested
-          ? '엔터로 생략'
-          : '';
+      : elsewhere
+        ? '엔터로 건너뛰기'
+        : protectedKey && fields[key].generate
+          ? '기존 암호화 키 입력'
+          : !required.has(key) && !suggested
+            ? '엔터로 생략'
+            : '';
     const title = `[${project.label(key)}] ${key}`;
     const message = hint ? `${title} (${hint})` : title;
     const rule = project.rule(key);
@@ -393,7 +513,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
         const choice = await prompts.select({
           message: `${title} 입력 방법`,
           choices: [
-            ...(keep ? [{ name: '기존 키 유지', value: 'keep' }] : []),
+            ...(keep ? [{ name: '기존 키 유지', value: 'keep' }] : elsewhere ? [{ name: '건너뛰기', value: 'keep' }] : []),
             { name: '새 키 생성', value: 'generate' },
             { name: '직접 입력', value: 'manual' },
           ],
@@ -416,8 +536,10 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
           ? [preferred, ...options.filter((option) => option !== preferred)]
           : options;
         const choices = ordered.map((option) => ({ name: option, value: option }));
-        if (!required.has(key)) choices.push({ name: '비워 두기', value: '' });
+        if (required.has(key) && elsewhere) choices.push({ name: '건너뛰기', value: '' });
+        else if (!required.has(key)) choices.push({ name: '비워 두기', value: '' });
         value = await prompts.select({ message, choices });
+        if (value === '' && required.has(key) && elsewhere) return;
         if (value === '' && !required.has(key)) {
           if (document.hasKey(key, 'active')) {
             for (const removed of document.commentOut([key], today, '기본값 사용', true)) actions.set(removed, '주석 처리');
@@ -427,11 +549,11 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
       } else {
         value = secret
           ? await prompts.password({ message, mask: '*' })
-          : await prompts.input({ message, ...(!keep && suggested ? { default: suggested } : {}) });
+          : await prompts.input({ message, ...(!keep && !elsewhere && suggested ? { default: suggested } : {}) });
       }
 
       if (!hasValue(value)) {
-        if (keep) return;
+        if (keep || elsewhere) return;
         if (protectedKey && fields[key].generate) {
           const confirmedNewEnvironment = await prompts.confirm({
             message: `${key} 새 암호화 키를 생성합니다. 기존 키를 이어 쓰지 않는 새 환경이 맞습니까?`,
@@ -455,7 +577,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
           continue;
         }
       }
-      const issue = project.validate({ ...current, [key]: value }).find((item) => item.key === key);
+      const issue = project.validate({ ...mergedValues(), [key]: value }).find((item) => item.key === key);
       if (issue) {
         if (protectedKey) {
           throw new Error(`${key} 보호 키 입력값이 유효하지 않습니다. 기존 키를 확인하세요.`);

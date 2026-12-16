@@ -24,7 +24,12 @@ export function renderEditor(model: EditorModel): TerminalFrame {
   const sidebarWidth = model.cols >= 100 ? 24 : 18;
   const fieldWidth = model.cols - sidebarWidth;
   const summary = makeSummary(model);
-  const title = `${model.project.config.title ?? '환경 설정'}  ${model.displayFile} (${model.project.env ? `${model.project.env}, ` : ''}${model.fileExists ? '기존 파일' : '새 파일'})`;
+  const fileState = [
+    ...(model.project.env ? [model.project.env] : []),
+    model.fileExists ? '기존 파일' : '새 파일',
+    ...(model.readOnlyFiles.length ? [`읽기 전용 ${model.readOnlyFiles.length}개`] : []),
+  ];
+  const title = `${model.project.config.title ?? '환경 설정'}  ${model.displayFile} (${fileState.join(', ')})`;
   const summaryWidth = visibleWidth(summary.text);
   const titleWidth = Math.max(0, model.cols - summaryWidth - 2);
   const fittedTitle = fit(title, titleWidth);
@@ -76,7 +81,7 @@ export function renderEditor(model: EditorModel): TerminalFrame {
     const keyStyle = selected ? SELECTED : current ? [49, 1, 39] : ROW;
     const rowX = sidebarWidth + 1;
     if (selected) canvas.fill(rowX, y, innerWidth, SELECTED);
-    const required = model.project.required(key, model.values);
+    const required = model.project.required(key, model.effectiveValues);
     canvas.drawText(sidebarWidth + 2, y, required ? '*' : ' ', 1, selected ? SELECTED : required ? [49, 91] : rowStyle);
     canvas.drawText(sidebarWidth + 4, y, key, keyWidth, keyStyle);
     const valueX = sidebarWidth + 1 + 3 + keyWidth + 2;
@@ -140,6 +145,8 @@ function groupTitle(group: { name: string; sectionComment?: string }): string {
 
 function semanticStyle(status: string): Style {
   if (status.startsWith('오류') || status === '형식 오류') return [49, 91];
+  if (status === '일부만' || status === '함께 필요') return [49, 33];
+  if (status === '켜짐') return [49, 32];
   if (status.includes('남음') || status === '비어 있음' || status === '추천값 확인') return [49, 33];
   if (status === '입력됨' || status === '완료') return [49, 32];
   if (status === '변경됨' || status === '자동 생성됨') return [49, 36];
@@ -159,7 +166,7 @@ function drawHelp(model: EditorModel, canvas: Canvas, helpY: number, footerY: nu
     const parts = [
       { text: key, style: [49, 1, 39] },
       { text: '  ', style: [49, 2] },
-      { text: requirement, style: model.project.required(key, model.values) ? [49, 91] : [49, 2] },
+      { text: requirement, style: model.project.required(key, model.effectiveValues) ? [49, 91] : [49, 2] },
       ...(displayStatus ? [{ text: ', ', style: [49, 2] }, { text: status, style: semanticStyle(status) }] : []),
     ];
     lines.push({ text: parts.map((part) => part.text).join(''), style: ROW, parts });

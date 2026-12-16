@@ -33,6 +33,7 @@ function parseArgs(command: Command, args: string[]) {
     key?: string;
     mode?: SetupOptions['mode'];
   } = {};
+  const files: string[] = [];
   for (let index = 0; index < args.length; index++) {
     const flag = args[index];
     if (flag === '--guide') options.guide = true;
@@ -46,9 +47,14 @@ function parseArgs(command: Command, args: string[]) {
       const value = args[++index];
       if (!value || value.startsWith('--')) throw new Error(`${flag} 뒤에 값이 필요합니다.`);
       if (flag === '--env') options.env = value;
-      else options.file = value;
+      else files.push(value);
     } else throw new Error(`알 수 없는 옵션입니다: ${flag}`);
   }
+  if (files.length > 1 && (command === 'guide' || options.guide)) {
+    throw new Error('--file은 guide에서 여러 번 지정할 수 없습니다.');
+  }
+  if (files.length === 1) options.file = files[0];
+  if (files.length > 1) options.files = files;
   return options;
 }
 

@@ -26,6 +26,7 @@ export class Project {
   readonly keys: string[];
   readonly toggles: string[];
   readonly env: string;
+  private readonly renamedFromByKey = new Map<string, string[]>();
 
   constructor(
     readonly config: EnvConfig,
@@ -44,8 +45,33 @@ export class Project {
     }
 
     const groups = new Map<string, EnvKeyGroup>();
+    const renamed = new Map<string, string>();
     for (const [key, field] of Object.entries(fields)) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`잘못된 env 키 이름: ${key}`);
+      for (const alternative of field.alternatives ?? []) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(alternative)) {
+          throw new Error(`잘못된 대체 env 키 이름: ${alternative}`);
+        }
+        if (alternative === key) throw new Error(`${key}의 대체 키는 자기 자신일 수 없습니다.`);
+        if (!this.keys.includes(alternative)) throw new Error(`${key}의 대체 키가 fields에 없습니다: ${alternative}`);
+      }
+      const oldNames = field.renamedFrom === undefined
+        ? []
+        : typeof field.renamedFrom === 'string'
+          ? [field.renamedFrom]
+          : [...new Set(field.renamedFrom)];
+      this.renamedFromByKey.set(key, oldNames);
+      for (const oldKey of oldNames) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(oldKey)) {
+          throw new Error(`잘못된 옛 env 키 이름: ${oldKey}`);
+        }
+        if (oldKey === key) throw new Error(`${key}의 옛 이름은 자기 자신일 수 없습니다.`);
+        if (this.keys.includes(oldKey)) throw new Error(`옛 이름은 fields에 있는 이름을 쓸 수 없습니다: ${oldKey}`);
+        if (renamed.has(oldKey) && renamed.get(oldKey) !== key) {
+          throw new Error(`옛 이름을 두 번 지정할 수 없습니다: ${oldKey}`);
+        }
+        renamed.set(oldKey, key);
+      }
       if (typeof field.required === 'object') {
         if ('when' in field.required && !this.toggles.includes(field.required.when)) {
           throw new Error(`${key}의 필수 조건에 지정한 스위치가 없습니다: ${field.required.when}`);
@@ -67,9 +93,29 @@ export class Project {
         groups.set(name, { name, keys: [], sectionComment: config.groupHeaders?.[name] });
       groups.get(name)!.keys.push(key);
     }
-    for (const { when, keys } of recommendations) {
-      if (!this.toggles.includes(when) || keys.some((key) => !this.keys.includes(key))) {
+    for (const recommendation of recommendations) {
+      if (recommendation.keys.some((key) => !this.keys.includes(key))) {
         throw new Error('추가 설정에 지정한 스위치 또는 키가 없습니다.');
+      }
+      if (recommendation.when !== undefined) {
+        if (!this.toggles.includes(recommendation.when)) {
+          throw new Error('추가 설정에 지정한 스위치 또는 키가 없습니다.');
+        }
+      } else if (recommendation.env !== undefined) {
+        const environments = typeof recommendation.env === 'string'
+          ? [recommendation.env]
+          : recommendation.env;
+        if (!environment || !environments.length || environments.some((value) => !environment.values.includes(value))) {
+          throw new Error('환경 권장에 지정한 환경 또는 키가 없습니다.');
+        }
+      }
+    }
+    const featureNames = new Set<string>();
+    for (const feature of config.features ?? []) {
+      if (featureNames.has(feature.name)) throw new Error(`기능 묶음 이름이 겹칩니다: ${feature.name}`);
+      featureNames.add(feature.name);
+      if (!feature.name.trim() || !feature.keys.length || feature.keys.some((key) => !this.keys.includes(key))) {
+        throw new Error('기능 묶음에 지정한 이름 또는 키가 없습니다.');
       }
     }
     this.groups = [...groups.values()];
@@ -104,8 +150,67 @@ export class Project {
     return ruleText(this.valueOf(key), this.unitOf(key));
   }
 
+  storedValue(key: string, values: Values): string | undefined {
+    if (values[key] !== undefined) return values[key];
+    return this.oldNames(key)
+      .map((oldKey) => values[oldKey])
+      .find((value) => value !== undefined);
+  }
+
   enabled(key: string, values: Values): boolean {
-    return (values[key] ?? this.suggestion(key)) === 'true';
+    return (this.storedValue(key, values) ?? this.suggestion(key)) === 'true';
+  }
+
+  filled(key: string, values: Values): boolean {
+    return hasValue(values[key]) || this.oldNames(key).some((oldKey) => hasValue(values[oldKey]));
+  }
+
+  satisfied(key: string, values: Values): boolean {
+    if (this.filled(key, values)) return true;
+    return (this.config.fields[key].alternatives ?? []).some((alternative) => this.filled(alternative, values));
+  }
+
+  private oldNames(key: string): string[] {
+    return this.renamedFromByKey.get(key) ?? [];
+  }
+
+  features(values: Values): {
+    name: string;
+    keys: string[];
+    state: 'on' | 'partial' | 'off';
+    missing: string[];
+  }[] {
+    return (this.config.features ?? []).map(({ name, keys }) => {
+      const missing = keys.filter((key) => !this.satisfied(key, values));
+      const hasFilledKey = keys.some((key) => this.filled(key, values));
+      const state: 'on' | 'partial' | 'off' = missing.length === 0 ? 'on' : hasFilledKey ? 'partial' : 'off';
+      return {
+        name,
+        keys: [...keys],
+        state,
+        missing: state === 'partial' ? [...missing] : [],
+      };
+    });
+  }
+
+  legacyInUse(values: Values): { key: string; preferred: string }[] {
+    const used: { key: string; preferred: string }[] = [];
+    for (const preferred of this.keys) {
+      if (hasValue(values[preferred])) continue;
+      for (const key of this.oldNames(preferred)) {
+        if (hasValue(values[key])) used.push({ key, preferred });
+      }
+    }
+    return used;
+  }
+
+  renamedTo(key: string): string | undefined {
+    return this.keys.find((preferred) => this.oldNames(preferred).includes(key));
+  }
+
+  isRetiredKey(key: string, values: Values): boolean {
+    return !this.keys.includes(key) && !!this.config.isRetired?.(key) &&
+      !this.legacyInUse(values).some((item) => item.key === key);
   }
 
   required(key: string, values: Values): boolean {
@@ -117,10 +222,22 @@ export class Project {
   }
 
   recommendations(values: Values) {
-    return (this.config.recommendations ?? [])
-      .filter((item) => this.enabled(item.when, values))
-      .map((item) => ({ ...item, keys: item.keys.filter((key) => !hasValue(values[key])) }))
-      .filter((item) => item.keys.length);
+    const pending: {
+      keys: string[];
+      purpose: string;
+      when?: string;
+      env?: string | readonly string[];
+    }[] = [];
+    for (const item of this.config.recommendations ?? []) {
+      if (item.when !== undefined && !this.enabled(item.when, values)) continue;
+      if (item.env !== undefined) {
+        const environments = typeof item.env === 'string' ? [item.env] : item.env;
+        if (!environments.includes(this.env)) continue;
+      }
+      const keys = item.keys.filter((key) => !this.satisfied(key, values));
+      if (keys.length) pending.push({ ...item, keys });
+    }
+    return pending;
   }
 
   effectiveValues(values: Values): Values {
@@ -167,16 +284,33 @@ export class Project {
       const environments = typeof required.env === 'string' ? [required.env] : required.env;
       return `생략 가능 (${environments.join(', ')}에서는 필수)`;
     }
-    const usage = this.config.recommendations?.find((item) => item.keys.includes(key));
-    return usage ? `생략 가능 (${usage.purpose} 시 필요)` : '생략 가능';
+    const feature = this.config.features?.find((item) => item.keys.includes(key));
+    if (feature) return `생략 가능 (${feature.name} 기능에 함께 필요)`;
+    const recommendation = this.config.recommendations?.find((item) => item.keys.includes(key));
+    if (recommendation?.when !== undefined) return `생략 가능 (${recommendation.purpose} 시 필요)`;
+    if (recommendation?.env !== undefined) {
+      const environments = typeof recommendation.env === 'string'
+        ? [recommendation.env]
+        : recommendation.env;
+      const label = `${environments.join(', ')}에서 권장`;
+      return environments.includes(this.env) ? label : `생략 가능 (${label})`;
+    }
+    return '생략 가능';
   }
 
   help(key: string): string[] {
-    const { description, source, docsUrl, generate, protect } = this.config.fields[key];
+    const { description, source, docsUrl, generate, protect, alternatives } = this.config.fields[key];
+    const oldNames = this.oldNames(key);
     return [
       ...(description ? [description] : []),
       ...(source ? [`준비 방법: ${source}`] : []),
       ...(docsUrl ? [docsUrl] : []),
+      ...(alternatives?.length
+        ? [`대체 키: ${alternatives.join(', ')}. 이 중 하나에 값이 있으면 비워 둘 수 있습니다.`]
+        : []),
+      ...(oldNames.length
+        ? [`옛 이름: ${oldNames.join(', ')}. 옛 이름에 값이 있어도 채워진 것으로 보지만 새 이름을 권장합니다.`]
+        : []),
       ...(generate
         ? [
             protect

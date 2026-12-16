@@ -9,10 +9,10 @@
 | 명령 | 옵션 | 설명 |
 | --- | --- | --- |
 | `guide [KEY]` | `--env <환경>` | 전체 항목 또는 지정한 항목의 안내를 출력합니다. 파일을 읽거나 쓰지 않습니다. 등록되지 않은 `KEY`는 오류입니다. |
-| `setup` | `--file <경로>`, `--env <환경>`, `--clean`, `--plain`, `--guide` | `.env`를 대화형으로 설정합니다. `--file`의 기본값은 현재 디렉터리의 `.env`입니다. |
-| `check` | `--file <경로>`, `--env <환경>`, `--verbose`, `--warn`, `--guide` | 파일을 읽어 누락과 형식 오류를 점검합니다. `--verbose`는 그룹별 미설정 항목을 추가로 출력합니다. `--warn`은 점검 결과를 표준 오류로 출력하고 종료 코드 0으로 끝냅니다. |
+| `setup` | `--file <경로>`, `--env <환경>`, `--clean`, `--plain`, `--guide` | `.env`를 대화형으로 설정합니다. `--file`의 기본값은 현재 디렉터리의 `.env`입니다. `--file`을 여러 번 주면 첫 파일에만 쓰고 나머지는 값만 읽습니다. |
+| `check` | `--file <경로>`, `--env <환경>`, `--verbose`, `--warn`, `--guide` | 파일을 읽어 누락과 형식 오류를 점검합니다. `--file`을 여러 번 주면 모든 파일을 합쳐 점검합니다. `--verbose`는 그룹별 미설정 항목을 추가로 출력합니다. `--warn`은 점검 결과를 표준 오류로 출력하고 종료 코드 0으로 끝냅니다. |
 
-`setup`과 `check`에 `--guide`를 붙이면 대상 파일에 접근하지 않고 안내만 출력합니다. 모르는 옵션이나 값이 없는 `--env`, `--file`은 오류입니다.
+`setup`과 `check`에 `--guide`를 붙이면 대상 파일에 접근하지 않고 안내만 출력합니다. 모르는 옵션이나 값이 없는 `--env`, `--file`은 오류입니다. `guide`에는 `--file`을 여러 번 줄 수 없습니다. `--file`을 생략하고 `defaultFiles`를 선언했으면 그 목록을 읽습니다.
 
 종료 코드는 다음과 같습니다.
 
@@ -41,6 +41,8 @@
 | `secret` | `boolean` | 비밀값 여부를 지정합니다. 이름으로 추정한 값을 `false`로 끌 수 있습니다. |
 | `generate` | `() => string` | 필수값이 비어 있을 때 실행할 생성 함수입니다. |
 | `protect` | `boolean` | 기존 데이터를 읽는 데 필요한 키처럼 교체를 막아야 할 값에 지정합니다. |
+| `alternatives` | `string[]` | 이 키 대신 쓸 수 있는 다른 키입니다. 그중 하나에 값이 있으면 이 키가 비어 있어도 채워진 것으로 봅니다. |
+| `renamedFrom` | `string` 또는 `string[]` | 이 키의 옛 이름입니다. 옛 이름에만 값이 있어도 채워진 것으로 보고 새 이름을 권장합니다. |
 
 ### EnvConfig
 
@@ -50,10 +52,13 @@
 | `title` | `string` | 편집기 화면 제목입니다. |
 | `groupHeaders` | `Record<string, string>` | 그룹별 파일 머리줄과 안내에 표시할 문구입니다. |
 | `environment` | `{ key, values }` | 실행 환경 키와 허용 값 목록입니다. |
-| `recommendations` | `{ when, keys, purpose }[]` | 기능 사용 시 권장하지만 필수는 아닌 항목입니다. |
+| `defaultFiles` | `string[]` 또는 `(env) => string[]` | `--file`을 생략했을 때 읽을 파일 목록입니다. 함수에는 선택한 환경이 전달됩니다. |
+| `recommendations` | `{ when 또는 env, keys, purpose }[]` | 기능을 켰을 때나 지정한 환경에서 권장하지만 필수는 아닌 항목입니다. |
+| `features` | `{ name, keys }[]` | 값으로 켜지는 기능 묶음입니다. |
 | `validate` | `(values) => ValidationIssue[]` | 값 형식 오류를 반환합니다. |
 | `warnings` | `(values) => string[]` | 실패로 처리하지 않는 주의 문구를 반환합니다. |
 | `isRetired` | `(key) => boolean` | 폐기된 키인지 판정합니다. |
+| `isLibraryKey` | `(key) => boolean` | 앱 코드가 아니라 라이브러리가 읽는 키인지 판정합니다. |
 
 ### 필수 조건
 
@@ -79,8 +84,53 @@
 - `validate(values)`는 `{ key, type, message? }[]` 형식의 오류를 반환합니다. 같은 키에 값 템플릿 오류와 설정한 검사 오류가 모두 있으면 템플릿 오류가 우선합니다. 오류나 경고 문구에 실제 비밀번호 또는 키를 넣지 않습니다.
 - `warnings(values)`는 `string[]`을 반환합니다. 각 문구는 `주의 — ...`로 표시되며 점검 실패가 아닙니다.
 - `recommendations`는 예를 들어 `[{ when: 'MAIL_ENABLED', keys: ['FROM_NAME'], purpose: '발신자 이름 표시' }]`로 설정합니다. 스위치가 켜졌는데 키가 비어 있으면 `발신자 이름 표시 설정 누락: FROM_NAME` 경고를 표시합니다. 실패는 아니며 `setup`에서 채울지 묻습니다. `when`은 toggle 필드여야 하고 `keys`는 `fields`에 있어야 합니다.
-- 파일에 있지만 `fields`에 없는 키는 `isRetired(key)`가 true이면 폐기된 키, 아니면 앱에서 읽지 않는 키로 보고합니다. 둘 다 점검 실패가 아닙니다.
-- 점검 통과 조건(`envCheckPassed`)은 파일이 있고 필수 항목이 빠지지 않았으며 형식 오류가 없는 것입니다.
+- `when` 대신 `env`를 쓰면 지정한 실행 환경에서만 권장합니다. 예를 들어 `[{ env: 'production', keys: ['SENTRY_DSN'], purpose: '운영 오류 수집' }]`은 production에서 `SENTRY_DSN`이 비어 있으면 `운영 오류 수집 설정 누락: SENTRY_DSN` 경고를 표시합니다. `env`는 문자열이나 배열이며 `environment.values` 안에 있어야 합니다. `when`과 함께 쓸 수 없습니다. 안내에는 그 환경에서 `[production에서 권장]`, 다른 환경에서 `[생략 가능 (production에서 권장)]`으로 표시합니다.
+- 파일에 있지만 `fields`에 없는 키는 사용 중인 옛 이름이면 옛 이름, `isRetired(key)`가 true이면 폐기된 키, `isLibraryKey(key)`가 true이면 라이브러리가 읽는 키, 나머지는 앱에서 읽지 않는 키로 보고합니다. 모두 점검 실패가 아닙니다.
+- 점검 통과 조건(`envCheckPassed`)은 읽은 파일이 하나 이상 있고, 파일 문제가 없고, 필수 항목이 빠지지 않았으며 형식 오류가 없는 것입니다. 경고, 기능 묶음, 옛 이름, 폐기된 키, 라이브러리 키는 통과 여부에 영향을 주지 않습니다. `cli`의 종료 코드도 같은 조건을 씁니다. `check --warn`은 결과와 관계없이 0입니다.
+- `isLibraryKey`는 예를 들어 `(key) => /^(PG|AWS_)/.test(key) || key === 'NODE_OPTIONS'`처럼 씁니다. 해당 키는 `라이브러리가 읽는 키 — PGHOST`처럼 따로 보고합니다.
+
+### 여러 env 파일
+
+```js
+createEnvTool({
+  environment: { key: 'APP_ENV', values: ['development', 'production'] },
+  defaultFiles: (env) => [`.env.${env}`, `.env.ai.${env}`],
+  fields: { /* ... */ },
+})
+```
+
+- 읽을 파일은 이 순서로 정합니다. `--file`(또는 `files` 옵션)을 여러 개 주면 그 목록, 하나만 주면 그 파일, 둘 다 없고 `defaultFiles`가 있으면 그 목록, 아무것도 없으면 `.env`입니다. `file`과 `files`를 함께 주거나 빈 목록을 주면 오류입니다. 같은 경로는 한 번만 읽습니다.
+- 같은 키가 여러 파일에 있으면 앞 파일의 값을 씁니다. 앞 파일의 빈 값도 우선합니다. NestJS `ConfigModule.forRoot({ envFilePath: [...] })`와 같은 규칙입니다.
+- `files`로 지정한 파일이 없으면 파일 문제입니다. `defaultFiles` 후보는 없어도 되지만 하나도 읽지 못하면 파일이 없는 것으로 실패합니다. `files`나 `defaultFiles`의 경로가 디렉터리처럼 일반 파일이 아니면 파일 문제입니다. 파일 문제는 `파일 문제 — .env.ai.production (디렉터리입니다)`처럼 표시하며 점검 실패입니다. 파일을 하나만 지정하면 지금처럼 없을 때 '파일이 없습니다'로 실패합니다.
+- `setup`은 첫 파일에만 씁니다. 첫 파일은 없으면 새로 만듭니다. 나머지 파일은 값만 읽어 필수와 권장 판정에 씁니다. 다른 파일에 있는 값은 다시 묻지 않고 첫 파일에 옮겨 적지도 않습니다. 시작할 때 정한 파일 목록은 환경을 바꿔도 그대로입니다.
+
+### 기능 묶음
+
+```js
+features: [
+  { name: '파일 저장', keys: ['S3_BUCKET', 'S3_REGION'] },
+],
+```
+
+- 스위치 키 없이 값으로 켜는 기능입니다. 묶음의 키가 모두 채워졌으면 켜짐, 아니고 키 중 하나에라도 자기 값이나 옛 이름의 값이 있으면 일부만, 아니면 꺼짐입니다. 켜짐 판정에서는 대체 키로 채워진 키도 채워진 것으로 봅니다.
+- 점검에서 일부만 설정된 묶음은 `기능 일부만 설정됨 — 파일 저장: S3_REGION`, 꺼진 묶음은 `꺼진 기능 — 파일 저장`으로 알립니다. 둘 다 실패가 아닙니다.
+- `setup`은 일부만 설정된 묶음의 나머지 값을 채울지 묻습니다. 꺼진 묶음은 묻지 않으며 추가 설정에서 고를 수 있습니다. 안내에는 `[생략 가능 (파일 저장 기능에 함께 필요)]`로 표시합니다.
+- 같은 이름의 묶음을 두 번 선언하거나 `fields`에 없는 키를 넣으면 오류입니다.
+
+### 대체 키와 옛 이름
+
+```js
+fields: {
+  ALERT_WEBHOOK_URL: { alternatives: ['SLACK_WEBHOOK_URL'] },
+  SLACK_WEBHOOK_URL: {},
+  JWT_SECRET: { required: true, renamedFrom: 'JWT_KEY' },
+},
+```
+
+- `alternatives`는 앱이 `process.env.A ?? process.env.B`처럼 다른 키로 대신하는 경우에 씁니다. 대체 키 중 하나에 값이 있으면 필수, 기능 묶음, 권장 판정에서 채워진 것으로 보고 `setup`도 묻지 않습니다. 대체 키는 `fields`에 선언한 다른 키여야 하며 대체 키의 대체 키는 따라가지 않습니다. 형식 검사는 각 키의 자기 값만 봅니다.
+- `renamedFrom`은 키 이름을 바꾸고 옛 이름도 읽는 경우(`process.env.NEW ?? process.env.OLD`)에 씁니다. 새 이름이 비어 있고 옛 이름에 값이 있으면 채워진 것으로 보고 점검에서 `옛 이름 — JWT_KEY 대신 JWT_SECRET 권장`을 알립니다. 실패는 아닙니다. 옛 이름은 `fields`에 선언하지 않습니다.
+- `setup`은 대상 파일에 값이 있는 옛 이름을 새 이름으로 바꿀지 묻습니다. 편집기는 열 때 묻습니다. 파일에 반영하는 방식은 '파일 처리'에 있습니다.
+- `isRetired`가 true인 이름이라도 옛 이름으로 사용 중이면 폐기된 키로 보지 않습니다.
 
 ## 값 템플릿
 
@@ -122,7 +172,7 @@ valueFromJoi(Joi.string().valid('info', 'debug').default('info').describe())
 
 ### 전체 화면 편집기
 
-기능 목록, 현재 그룹의 키, 도움말을 한 화면에 보여 줍니다. 위쪽에는 필수 항목, 오류, 변경 수가 표시됩니다. 값은 저장 전까지 메모리에만 있습니다. 비밀값은 화면과 편집 중 가리며, 편집은 빈 입력에서 시작합니다. 비운 채 Enter를 누르면 기존 값을 유지합니다. 보호 키는 기존 값이 있으면 바꿀 수 없습니다. 마우스를 사용하지 않으며 터미널의 글자 선택과 복사는 그대로 됩니다.
+기능 목록, 현재 그룹의 키, 도움말을 한 화면에 보여 줍니다. 위쪽에는 필수 항목, 오류, 변경 수가 표시됩니다. 값은 저장 전까지 메모리에만 있습니다. 비밀값은 화면과 편집 중 가리며, 편집은 빈 입력에서 시작합니다. 비운 채 Enter를 누르면 기존 값을 유지합니다. 보호 키는 기존 값이 있으면 바꿀 수 없습니다. 마우스를 사용하지 않으며 터미널의 글자 선택과 복사는 그대로 됩니다. 여러 파일을 읽으면 제목에 읽기 전용 파일 수를 표시합니다. 다른 파일에서 온 값은 `다른 파일`, 옛 이름이나 대체 키로 채워진 값은 `옛 이름 사용`, `대체 키 사용`으로 표시합니다. 다른 파일의 값은 스위치와 선택형의 상태만 보여 주고 대상 파일에 쓰지 않습니다. 기능 목록에는 기능 묶음 상태(`켜짐`, `일부만`, `꺼짐`)를 표시하고, 일부만 설정된 묶음의 빈 키는 `함께 필요`로 표시합니다.
 
 | 단축키 | 동작 |
 | --- | --- |
@@ -141,13 +191,15 @@ valueFromJoi(Joi.string().valid('info', 'debug').default('info').describe())
 
 ### 순차 질문
 
-1. 대상 파일과 환경을 보여 줍니다. 기존 값은 표시하지 않습니다. 저장 전까지 Ctrl+C로 취소할 수 있습니다.
-2. 기능 스위치마다 사용 여부를 묻습니다.
-3. 비어 있는 필수값은 생성 항목이면 자동 생성하고, 나머지는 그룹별로 입력받습니다. 형식 오류 값은 다시 묻습니다.
-4. 켜진 기능의 추천 항목이 비어 있으면 채울지 묻습니다.
-5. 추가 설정에서는 그룹과 키를 골라 생략 가능한 값을 넣거나 기존 값을 바꿉니다.
-6. 폐기 키가 있으면 주석 처리할지 묻습니다. 기본 응답은 예입니다.
-7. 변경 요약을 보여 주고 저장을 확인합니다. 저장 뒤 점검 결과를 출력합니다.
+1. 대상 파일과 환경을 보여 줍니다. 값만 읽는 파일이 있으면 함께 보여 주고, 읽지 못한 파일은 이유를 알립니다. 기존 값은 표시하지 않습니다. 저장 전까지 Ctrl+C로 취소할 수 있습니다.
+2. 대상 파일에 옛 이름 키가 있으면 새 이름으로 바꿀지 묻습니다.
+3. 기능 스위치마다 사용 여부를 묻습니다.
+4. 비어 있는 필수값은 생성 항목이면 자동 생성하고, 나머지는 그룹별로 입력받습니다. 다른 파일, 옛 이름, 대체 키로 채워진 값은 묻지 않습니다. 형식 오류 값은 다시 묻습니다.
+5. 켜진 기능이나 현재 환경의 추천 항목이 비어 있으면 채울지 묻습니다.
+6. 일부만 설정된 기능 묶음이 있으면 나머지 값을 채울지 묻습니다.
+7. 추가 설정에서는 그룹과 키를 골라 생략 가능한 값을 넣거나 기존 값을 바꿉니다.
+8. 폐기 키가 있으면 주석 처리할지 묻습니다. 기본 응답은 예입니다.
+9. 변경 요약을 보여 주고 저장을 확인합니다. 저장 뒤 점검 결과를 출력합니다.
 
 ### 파일 처리
 
@@ -157,18 +209,21 @@ valueFromJoi(Joi.string().valid('info', 'debug').default('info').describe())
 - 저장할 때 기존 파일을 `<파일>.bak-<UTC 시각>`으로 백업합니다. 예를 들어 `.env.bak-2026-12-16T01-02-03-456Z` 형식입니다. 같은 폴더의 임시 파일을 쓴 뒤 교체합니다. 입력 중 대상 파일이 바뀌었으면 덮어쓰지 않고 중단합니다.
 - 새 파일과 백업은 권한 `0600`으로 만듭니다. 기존 파일의 권한과 소유자는 유지하며 백업도 소유자를 유지합니다.
 - 일반 파일만 다룹니다. 심볼릭 링크와 `.env.example`은 거부합니다. 바뀐 내용이 없으면 파일을 쓰지 않습니다.
+- 옛 이름을 새 이름으로 바꾸면 그 줄의 이름만 바꿉니다. 값과 따옴표는 그대로입니다. 새 이름 줄이 이미 있으면 그 줄에 값을 옮기고 옛 줄은 `새 이름으로 옮김` 사유로 값 없이 주석 처리합니다.
+- 값만 읽는 파일은 쓰지 않습니다.
+- 저장한 파일과 백업이 git 저장소 안에 있는데 git이 무시하지 않으면 `git에서 무시되지 않는 파일입니다. 커밋하지 않도록 주의하세요: <파일>`을 출력합니다. 저장은 그대로 진행합니다. git이 없거나 저장소 밖이면 확인하지 않습니다.
 
 ## 프로그램에서 호출하기
 
 CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`로 불러올 수 있습니다. 타입 선언을 포함합니다.
 
-`createEnvTool(config)`은 `setup`, `check`, `guide`, `cli`를 반환합니다. 모든 옵션은 생략할 수 있으며 기본 대상 파일은 현재 디렉터리의 `.env`입니다.
+`createEnvTool(config)`은 `setup`, `check`, `guide`, `cli`를 반환합니다. 모든 옵션은 생략할 수 있으며 기본 대상 파일은 현재 디렉터리의 `.env`입니다. `defaultFiles`를 선언했으면 그 목록입니다.
 
 | 함수 | 시그니처와 결과 |
 | --- | --- |
 | `guide` | `guide({ env?, key? })`는 안내 문자열 배열(`string[]`)을 반환합니다. |
-| `check` | `check({ rootDir?, file?, env? })`는 `EnvCheckResult`를 반환합니다. 결과에는 `env`, `file`, `fileExists`, `switches`, `warnings`, `validationIssues`, `missingCodeKeys`, `missingRequiredKeys`, `missingHelp`, `missingCodeKeyGroups`, `unusedKeys`, `retiredKeys`가 있습니다. |
-| `setup` | `setup({ rootDir?, file?, env?, clean?, mode?, prompts?, output?, terminal? })`는 `Promise<{ changed, backupFile?, check }>`를 반환합니다. |
+| `check` | `check({ rootDir?, file?, files?, env? })`는 `EnvCheckResult`를 반환합니다. 결과에는 `env`, `file`, `files`, `fileExists`, `fileProblems`, `switches`, `features`, `warnings`, `validationIssues`, `missingCodeKeys`, `missingRequiredKeys`, `missingHelp`, `missingCodeKeyGroups`, `legacyKeys`, `libraryKeys`, `unusedKeys`, `retiredKeys`가 있습니다. `files`는 읽은 파일, `fileProblems`는 `{ file, reason }`(`missing`, `directory`, `not-file`), `features`는 `{ name, keys, state, missing }`(`on`, `partial`, `off`), `legacyKeys`는 `{ key, preferred }`입니다. |
+| `setup` | `setup({ rootDir?, file?, files?, env?, clean?, mode?, prompts?, output?, terminal? })`는 `Promise<{ changed, backupFile?, check }>`를 반환합니다. |
 | `cli` | `cli(command, args = process.argv.slice(2))`는 결과를 출력하고 `process.exitCode`를 설정합니다. command는 `setup`, `check`, `guide` 중 하나입니다. |
 
 `prompts`는 `input`, `password`, `select`, `checkbox`, `confirm` 함수를 가진 `SetupPrompts` 객체입니다. `output`은 한 줄을 출력하는 함수이며 기본값은 `console.log`입니다. `terminal`은 편집기 입출력과 중단 신호를 받는 `{ stdin, stdout, signal }` 객체입니다.
@@ -187,7 +242,7 @@ CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`
 | `unitLabel(unit)`, `switchStates(value)` | 단위 이름과 스위치 상태를 반환합니다. |
 | `valueFromJoi(description)` | Joi 설명 JSON에서 `{ value?, default? }`를 반환합니다. |
 
-주요 타입은 `EnvConfig`, `EnvField`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, `Values`입니다.
+주요 타입은 `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, `Values`입니다.
 
 ## 개발
 

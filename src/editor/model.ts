@@ -8,7 +8,7 @@ import { visibleWidth } from './text';
 export type EditorIssue = { key: string; type: string; message?: string };
 export type EditorButton = { label: string; run: () => void };
 export type EditorModal = {
-  kind: 'save' | 'exit' | 'generate' | 'env' | 'choice' | 'help';
+  kind: 'save' | 'exit' | 'generate' | 'env' | 'choice' | 'help' | 'rename';
   title: string;
   lines: string[];
   buttons: EditorButton[];
@@ -31,7 +31,16 @@ export type EditorModelOptions = {
   originalText: string;
   fileExists: boolean;
   setEnvironmentKey: boolean;
-  buildFile: (values: Values, project: Project, originalText: string, fileExists: boolean) => EditorFilePlan;
+  readOnlyValues?: Values;
+  readOnlyFiles?: string[];
+  renameCandidates?: { key: string; preferred: string }[];
+  buildFile: (
+    values: Values,
+    project: Project,
+    originalText: string,
+    fileExists: boolean,
+    renames: ReadonlyMap<string, string>,
+  ) => EditorFilePlan;
 };
 
 type Editing = {
@@ -45,6 +54,9 @@ export class EditorModel {
   project: Project;
   values: Record<string, string>;
   baseline: Record<string, string>;
+  readonly readOnlyValues: Values;
+  readonly readOnlyFiles: string[];
+  readonly renames = new Map<string, string>();
   generated = new Set<string>();
   recommended = new Set<string>();
   selectedGroup = 0;
@@ -69,6 +81,8 @@ export class EditorModel {
     this.project = options.project;
     this.fileExists = options.fileExists;
     this.originalText = options.originalText;
+    this.readOnlyValues = options.readOnlyValues ?? {};
+    this.readOnlyFiles = options.readOnlyFiles ?? [];
     this.values = {};
     this.baseline = {};
     const parsed = parseEnvFile(options.originalText);
@@ -81,6 +95,7 @@ export class EditorModel {
     this.refreshRequiredDefaults();
     const first = this.project.keys.find((key) => this.fieldIssue(key) || this.isMissing(key)) ?? this.project.keys[0];
     if (first) this.focusKey(first);
+    if (options.renameCandidates?.length) this.openRenames(options.renameCandidates);
   }
 
   get groups(): EnvKeyGroup[] {
@@ -100,7 +115,7 @@ export class EditorModel {
   }
 
   get requiredKeys(): string[] {
-    return this.project.keys.filter((key) => this.project.required(key, this.values));
+    return this.project.keys.filter((key) => this.project.required(key, this.effectiveValues));
   }
 
   get missingKeys(): string[] {
@@ -109,7 +124,12 @@ export class EditorModel {
 
   get issues(): EditorIssue[] {
     const values = this.editing ? this.valuesForBuffer(this.editing.buffer.join('')) : this.values;
-    return this.project.validate(values).filter((issue) => hasValue(values[issue.key]));
+    const effective = this.withReadOnly(values);
+    return this.project.validate(effective).filter((issue) => hasValue(effective[issue.key]));
+  }
+
+  get effectiveValues(): Record<string, string> {
+    return this.withReadOnly(this.values);
   }
 
   get changedKeys(): string[] {
@@ -124,17 +144,22 @@ export class EditorModel {
   status(key: string): string {
     if (this.editing?.key === key) return '입력 중';
     const value = this.values[key];
+    const effective = this.effectiveValues;
     const switchValue = switchStates(this.project.valueOf(key));
-    if (!hasValue(value) && switchValue && !this.project.required(key, this.values)) {
+    if (!hasValue(value) && switchValue && !this.project.filled(key, effective) && !this.project.required(key, effective)) {
       return this.project.suggestion(key) === undefined ? '생략 가능' : '기본값';
     }
     if (this.fieldIssue(key)) return '형식 오류';
-    if (this.project.required(key, this.values) && !hasValue(value)) return '비어 있음';
+    if (this.project.required(key, effective) && !this.project.satisfied(key, effective)) return '비어 있음';
     if (this.isProtectedBaseline(key)) return '보호됨';
     if (this.generated.has(key)) return '자동 생성됨';
     if (this.recommended.has(key)) return '추천값 확인';
     if (hasValue(value) && this.changedKeys.includes(key)) return '변경됨';
     if (hasValue(value)) return '입력됨';
+    if (value === undefined && hasValue(this.readOnlyValues[key])) return '다른 파일';
+    if (!hasValue(value) && this.project.filled(key, effective)) return '옛 이름 사용';
+    if (!this.project.filled(key, effective) && this.project.satisfied(key, effective)) return '대체 키 사용';
+    if (this.isPartialFeatureKey(key)) return '함께 필요';
     if (this.project.suggestion(key) !== undefined) return '기본값';
     return '생략 가능';
   }
@@ -144,13 +169,19 @@ export class EditorModel {
     if (errors) return `오류 ${errors}`;
     const missing = group.keys.filter((key) => this.isMissing(key)).length;
     if (missing) return `${missing}개 남음`;
-    if (group.keys.some((key) => this.project.toggles.includes(key) && !this.project.enabled(key, this.values))) return '꺼짐';
-    if (group.keys.some((key) => this.project.required(key, this.values))) return '완료';
+    const features = this.project.features(this.effectiveValues)
+      .filter((feature) => feature.keys.some((key) => group.keys.includes(key)));
+    if (features.some((feature) => feature.state === 'partial')) return '일부만';
+    if (group.keys.some((key) => this.project.toggles.includes(key) && !this.project.enabled(key, this.effectiveValues))) return '꺼짐';
+    if (features.length && features.every((feature) => feature.state === 'off')) return '꺼짐';
+    if (features.some((feature) => feature.state === 'on')) return '켜짐';
+    if (group.keys.some((key) => this.project.required(key, this.effectiveValues))) return '완료';
     return '';
   }
 
   isMissing(key: string): boolean {
-    if (!this.project.required(key, this.values) || hasValue(this.values[key])) return false;
+    const effective = this.effectiveValues;
+    if (!this.project.required(key, effective) || this.project.satisfied(key, effective)) return false;
     const value = this.project.valueOf(key);
     return !(switchStates(value) && this.project.suggestion(key) !== undefined);
   }
@@ -158,11 +189,18 @@ export class EditorModel {
   valueDisplay(key: string): string {
     const type = this.project.valueOf(key);
     const value = this.values[key];
-    const effective = hasValue(value) ? value : this.project.suggestion(key);
     const states = switchStates(type);
-    if (states) return effective === states.on ? '[X] 사용' : '[ ] 사용 안 함';
-    if (this.environmentKey === key || type.type === 'choice') return `< ${effective ?? ''} >`;
-    if (!hasValue(value)) return effective ?? '';
+    if (states) {
+      const stored = this.project.storedValue(key, this.effectiveValues);
+      const displayed = hasValue(stored) ? stored : this.project.suggestion(key);
+      return displayed === states.on ? '[X] 사용' : '[ ] 사용 안 함';
+    }
+    if (this.environmentKey === key || type.type === 'choice') {
+      const stored = this.project.storedValue(key, this.effectiveValues);
+      const displayed = hasValue(stored) ? stored : this.project.suggestion(key);
+      return `< ${displayed ?? ''} >`;
+    }
+    if (!hasValue(value)) return this.project.suggestion(key) ?? '';
     return this.project.secret(key) ? '********' : value;
   }
 
@@ -172,7 +210,7 @@ export class EditorModel {
   }
 
   requirement(key: string): string {
-    return this.project.label(key, this.values);
+    return this.project.label(key, this.effectiveValues);
   }
 
   help(key: string): string[] {
@@ -191,7 +229,8 @@ export class EditorModel {
     if (!this.editing) return undefined;
     const issue = checkValue(this.project.valueOf(this.editing.key), this.editing.buffer.join(''));
     if (issue) return { key: this.editing.key, ...issue };
-    return this.project.validate(this.valuesForBuffer(this.editing.buffer.join(''))).find((item) => item.key === this.editing?.key);
+    return this.project.validate(this.withReadOnly(this.valuesForBuffer(this.editing.buffer.join(''))))
+      .find((item) => item.key === this.editing?.key);
   }
 
   resize(cols: number, rows: number): void {
@@ -254,6 +293,7 @@ export class EditorModel {
     this.baseline = Object.fromEntries(Object.entries(this.values).filter(([, value]) => hasValue(value)));
     this.generated.clear();
     this.recommended.clear();
+    this.renames.clear();
     this.message = backupFile
       ? `저장했습니다. ${firstSave ? '원본' : '이전 내용'} 백업: ${displayTarget(this.options.rootDir, backupFile)}`
       : '저장했습니다.';
@@ -399,7 +439,8 @@ export class EditorModel {
     if (!hasValue(value)) return undefined;
     const templateIssue = checkValue(this.project.valueOf(key), value);
     if (templateIssue) return { key, ...templateIssue };
-    return this.project.validate({ ...this.values, [key]: value }).find((issue) => issue.key === key);
+    return this.project.validate(this.withReadOnly({ ...this.values, [key]: value }))
+      .find((issue) => issue.key === key);
   }
 
   private valuesForBuffer(buffer: string): Record<string, string> {
@@ -415,7 +456,7 @@ export class EditorModel {
     const states = switchStates(this.project.valueOf(key));
     if (!states) return;
     if (this.isProtectedBaseline(key)) return this.setMessage('보호 중인 키는 바꿀 수 없습니다');
-    const current = this.values[key] ?? this.project.suggestion(key) ?? states.off;
+    const current = this.project.storedValue(key, this.effectiveValues) ?? this.project.suggestion(key) ?? states.off;
     this.values[key] = current === states.on ? states.off : states.on;
     this.refreshRequiredDefaults();
   }
@@ -432,19 +473,20 @@ export class EditorModel {
 
   private refreshRequiredDefaults(): void {
     for (const key of [...this.generated]) {
-      if (!this.project.required(key, this.values)) {
+      if (!this.project.required(key, this.effectiveValues)) {
         delete this.values[key];
         this.generated.delete(key);
       }
     }
     for (const key of [...this.recommended]) {
-      if (!this.project.required(key, this.values)) {
+      if (!this.project.required(key, this.effectiveValues)) {
         delete this.values[key];
         this.recommended.delete(key);
       }
     }
     for (const key of this.project.keys) {
-      if (!this.project.required(key, this.values) || hasValue(this.values[key])) continue;
+      const effective = this.effectiveValues;
+      if (!this.project.required(key, effective) || this.project.satisfied(key, effective)) continue;
       const suggestion = this.project.suggestion(key);
       if (suggestion !== undefined) {
         this.values[key] = suggestion;
@@ -528,7 +570,8 @@ export class EditorModel {
     }
     const create = () => {
       const value = field.generate!();
-      const issue = this.project.validate({ ...this.values, [key]: value }).find((item) => item.key === key);
+      const issue = this.project.validate(this.withReadOnly({ ...this.values, [key]: value }))
+        .find((item) => item.key === key);
       if (issue) return this.setMessage(`${key} 자동 생성값이 유효하지 않습니다`);
       this.values[key] = value;
       this.generated.add(key);
@@ -544,10 +587,40 @@ export class EditorModel {
     };
   }
 
+  private openRenames(candidates: { key: string; preferred: string }[]): void {
+    const rename = () => {
+      for (const { key, preferred } of candidates) {
+        const value = this.values[key];
+        if (value === undefined) continue;
+        this.values[preferred] = value;
+        delete this.values[key];
+        this.renames.set(key, preferred);
+        this.generated.delete(preferred);
+        this.recommended.delete(preferred);
+      }
+      this.refreshRequiredDefaults();
+      this.modal = null;
+      this.setMessage('이름을 바꿨습니다. 저장해야 파일에 반영됩니다');
+    };
+    this.modal = {
+      kind: 'rename',
+      title: '옛 이름 키',
+      lines: [
+        ...candidates.map(({ key, preferred }) => `${key} 대신 ${preferred}`),
+        '값은 그대로 두고 새 이름으로 바꿉니다.',
+      ],
+      buttons: [
+        { label: '이름 바꾸기', run: rename },
+        { label: '그대로 두기', run: () => { this.modal = null; } },
+      ],
+      selected: 0,
+    };
+  }
+
   private openSave(): void {
     let plan: EditorFilePlan;
     try {
-      plan = this.options.buildFile(this.values, this.project, this.originalText, this.fileExists);
+      plan = this.options.buildFile(this.values, this.project, this.originalText, this.fileExists, this.renames);
     } catch (error) {
       this.setMessage(error instanceof Error ? error.message : String(error));
       return;
@@ -556,17 +629,24 @@ export class EditorModel {
     const issues = this.issues;
     const missing = this.missingKeys;
     const changedKeys = this.changedKeys;
+    const renamedKeys = new Set<string>();
     const lines: string[] = [];
     if (!changed) lines.push('저장할 변경이 없습니다');
     else {
-      for (const key of changedKeys.slice(0, 5)) {
+      const changes = [...this.renames].map(([key, preferred]) => {
+        renamedKeys.add(key);
+        renamedKeys.add(preferred);
+        return `${preferred} 이름 변경 (옛 이름 ${key})`;
+      });
+      for (const key of changedKeys.filter((item) => !renamedKeys.has(item))) {
         const before = this.baseline[key];
         const after = this.values[key];
         const action = !hasValue(before) && hasValue(after) ? '추가' : !hasValue(after) ? '삭제' : '변경';
         const note = this.generated.has(key) ? ' (자동 생성)' : this.recommended.has(key) ? ' (추천값)' : '';
-        lines.push(`${key} ${action}${note}`);
+        changes.push(`${key} ${action}${note}`);
       }
-      if (changedKeys.length > 5) lines.push(`외 ${changedKeys.length - 5}개`);
+      lines.push(...changes.slice(0, 5));
+      if (changes.length > 5) lines.push(`외 ${changes.length - 5}개`);
     }
     lines.push(`필수 ${this.requiredKeys.length}개 중 ${this.requiredKeys.length - missing.length}개 입력`);
     if (plan.retiredKeys.length) lines.push(this.options.clean ? `폐기된 키 ${plan.retiredKeys.length}개 백업에만 보관` : `폐기된 키 ${plan.retiredKeys.length}개 주석 처리`);
@@ -666,6 +746,16 @@ export class EditorModel {
 
   private isProtectedBaseline(key: string): boolean {
     return !!this.project.config.fields[key].protect && hasValue(this.baseline[key]);
+  }
+
+  private withReadOnly(values: Values): Record<string, string> {
+    return { ...this.readOnlyValues, ...values };
+  }
+
+  private isPartialFeatureKey(key: string): boolean {
+    return this.project.features(this.effectiveValues).some(
+      (feature) => feature.state === 'partial' && feature.missing.includes(key),
+    );
   }
 }
 

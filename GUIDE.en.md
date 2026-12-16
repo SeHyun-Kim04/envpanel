@@ -9,10 +9,10 @@ The prompts, the editor, guide output and error messages are currently in Korean
 | Command | Options | Description |
 | --- | --- | --- |
 | `guide [KEY]` | `--env <environment>` | Prints guidance for all fields or one field. It does not read or write a file. An unregistered `KEY` is an error. |
-| `setup` | `--file <path>`, `--env <environment>`, `--clean`, `--plain`, `--guide` | Configures `.env` interactively. The default for `--file` is `.env` in the current directory. |
-| `check` | `--file <path>`, `--env <environment>`, `--verbose`, `--warn`, `--guide` | Checks the file for missing values and format errors. `--verbose` also prints unset fields by group. `--warn` writes the report to standard error and exits with code 0. |
+| `setup` | `--file <path>`, `--env <environment>`, `--clean`, `--plain`, `--guide` | Configures `.env` interactively. The default for `--file` is `.env` in the current directory. Repeating `--file` writes only to the first file and reads values from the rest. |
+| `check` | `--file <path>`, `--env <environment>`, `--verbose`, `--warn`, `--guide` | Checks the file for missing values and format errors. Repeating `--file` checks the files together. `--verbose` also prints unset fields by group. `--warn` writes the report to standard error and exits with code 0. |
 
-Adding `--guide` to `setup` or `check` prints guidance without accessing the target file. Unknown options and `--env` or `--file` without a value are errors.
+Adding `--guide` to `setup` or `check` prints guidance without accessing the target file. Unknown options and `--env` or `--file` without a value are errors. `guide` does not accept repeated `--file` options. If `--file` is omitted and `defaultFiles` is declared, that list is read.
 
 Exit codes:
 
@@ -41,6 +41,8 @@ When `--env` is omitted, `setup` continues with the environment value in an exis
 | `secret` | `boolean` | Marks a value as secret. Set to `false` to disable name-based detection. |
 | `generate` | `() => string` | Function that generates a missing required value. |
 | `protect` | `boolean` | Marks a value such as a key needed to read existing encrypted data, so it cannot be replaced. |
+| `alternatives` | `string[]` | Other keys that can be used instead of this key. If any has a value, this key counts as filled when empty. |
+| `renamedFrom` | `string` or `string[]` | Old names for this key. A value under an old name counts as filled and the new name is recommended. |
 
 ### EnvConfig
 
@@ -50,10 +52,13 @@ When `--env` is omitted, `setup` continues with the environment value in an exis
 | `title` | `string` | Title shown in the editor. |
 | `groupHeaders` | `Record<string, string>` | Group header text used in files and guidance. |
 | `environment` | `{ key, values }` | Runtime environment key and its allowed values. |
-| `recommendations` | `{ when, keys, purpose }[]` | Fields recommended when a feature is enabled, but not required. |
+| `defaultFiles` | `string[]` or `(env) => string[]` | Files read when `--file` is omitted. A function receives the selected environment. |
+| `recommendations` | `{ when or env, keys, purpose }[]` | Fields recommended when a feature is enabled or in a specified environment, but not required. |
+| `features` | `{ name, keys }[]` | Feature bundles enabled by their values. |
 | `validate` | `(values) => ValidationIssue[]` | Returns format validation issues. |
 | `warnings` | `(values) => string[]` | Returns warnings that do not fail the check. |
 | `isRetired` | `(key) => boolean` | Identifies retired keys. |
+| `isLibraryKey` | `(key) => boolean` | Identifies keys read by a library rather than app code. |
 
 ### Required conditions
 
@@ -79,8 +84,53 @@ Declare `environment: { key: 'APP_ENV', values: ['local', 'production'] }`. `key
 - `validate(values)` returns format issues in the form `{ key, type, message? }[]`. If a key has both a value template error and a configured validation error, the template error takes precedence. Do not put actual passwords or keys in error or warning messages.
 - `warnings(values)` returns `string[]`. Each message is displayed with `주의 — ...` (Warning — ...); it does not fail the check.
 - Configure `recommendations`, for example, as `[{ when: 'MAIL_ENABLED', keys: ['FROM_NAME'], purpose: '발신자 이름 표시' }]`. If the switch is on and a key is empty, envpanel reports `발신자 이름 표시 설정 누락: FROM_NAME` (Sender name setting missing: FROM_NAME). This is a warning, not a failure, and `setup` asks whether to fill it in. `when` must be a toggle field and `keys` must exist in `fields`.
-- A key present in the file but absent from `fields` is reported as a retired key when `isRetired(key)` returns true, or as a key not read by the app otherwise. Neither is a check failure.
-- A check passes (`envCheckPassed`) when the file exists, no required fields are missing, and there are no format errors.
+- Use `env` instead of `when` to recommend keys only in selected runtime environments. For example, `[{ env: 'production', keys: ['SENTRY_DSN'], purpose: '운영 오류 수집' }]` reports `운영 오류 수집 설정 누락: SENTRY_DSN` (Production error collection setting missing: SENTRY_DSN) when `SENTRY_DSN` is empty in production. `env` can be a string or an array, and each value must be in `environment.values`. It cannot be used with `when`. Guidance shows `[production에서 권장]` (Recommended in production) in that environment and `[생략 가능 (production에서 권장)]` (Optional (recommended in production)) in other environments.
+- A key present in a file but absent from `fields` is reported as an old name when it is in use, as a retired key when `isRetired(key)` returns true, as a library key when `isLibraryKey(key)` returns true, or as a key not read by the app otherwise. None of these are check failures.
+- A check passes (`envCheckPassed`) when at least one file was read, there are no file problems, no required fields are missing, and there are no format errors. Warnings, feature bundles, old names, retired keys, and library keys do not affect whether it passes. The `cli` exit code uses the same conditions. `check --warn` always exits with 0.
+- For example, use `isLibraryKey` as `(key) => /^(PG|AWS_)/.test(key) || key === 'NODE_OPTIONS'`. These keys are reported separately as `라이브러리가 읽는 키 — PGHOST` (Key read by a library — PGHOST).
+
+### Multiple env files
+
+```js
+createEnvTool({
+  environment: { key: 'APP_ENV', values: ['development', 'production'] },
+  defaultFiles: (env) => [`.env.${env}`, `.env.ai.${env}`],
+  fields: { /* ... */ },
+})
+```
+
+- Files are selected in this order: multiple `--file` options (or the `files` option), a single `--file` option, `defaultFiles` when neither is given, or `.env` when nothing is declared. Specifying both `file` and `files`, or an empty list, is an error. The same path is read only once.
+- When a key appears in multiple files, the first file's value wins, including an empty value. This is the same rule as NestJS `ConfigModule.forRoot({ envFilePath: [...] })`.
+- A missing file specified with `files` is a file problem. `defaultFiles` candidates may be missing, but the check fails as having no files if none can be read. A directory or other non-regular file in `files` or `defaultFiles` is a file problem. Problems are reported as `파일 문제 — .env.ai.production (디렉터리입니다)` (File problem — .env.ai.production (Is a directory)) and fail the check. As before, a single missing file fails with `파일이 없습니다` (No files exist).
+- `setup` writes only to the first file, creating it if needed. The remaining files are read only and used to determine requirements and recommendations. Values from other files are not asked for again or copied into the first file. The file list selected at startup stays the same if the environment changes.
+
+### Feature bundles
+
+```js
+features: [
+  { name: '파일 저장', keys: ['S3_BUCKET', 'S3_REGION'] },
+],
+```
+
+- These features are enabled by values rather than a switch key. A bundle is on when all its keys are filled. Otherwise it is partial when at least one key has a value of its own or under an old name, and off when none does. Keys filled through alternatives count as filled only for the on state.
+- Checks report partial bundles as `기능 일부만 설정됨 — 파일 저장: S3_REGION` (Feature partially configured — file storage: S3_REGION), and off bundles as `꺼진 기능 — 파일 저장` (Disabled features — file storage). Neither is a failure.
+- `setup` asks whether to fill the remaining keys in a partial bundle. It does not ask about off bundles; users can choose them in additional settings. Guidance shows `[생략 가능 (파일 저장 기능에 함께 필요)]` (Optional (needed with the file storage feature)).
+- Declaring a bundle name twice or using a key absent from `fields` is an error.
+
+### Alternatives and old names
+
+```js
+fields: {
+  ALERT_WEBHOOK_URL: { alternatives: ['SLACK_WEBHOOK_URL'] },
+  SLACK_WEBHOOK_URL: {},
+  JWT_SECRET: { required: true, renamedFrom: 'JWT_KEY' },
+},
+```
+
+- Use `alternatives` when the app falls back to another key, as in `process.env.A ?? process.env.B`. If any alternative has a value, the key counts as filled for required, feature bundle, and recommendation checks, and `setup` does not ask for it. An alternative must be another key declared in `fields`; alternatives of an alternative are not followed. Format validation checks each key's own value.
+- Use `renamedFrom` when a key has been renamed and the app still reads the old name, as in `process.env.NEW ?? process.env.OLD`. If the new name is empty and the old name has a value, it counts as filled and checks report `옛 이름 — JWT_KEY 대신 JWT_SECRET 권장` (Old name — use JWT_SECRET instead of JWT_KEY). This is not a failure. Do not declare old names in `fields`.
+- `setup` asks whether to rename an old name with a value in the target file. The editor asks when it opens. See File handling for how the change is written.
+- A name is not treated as retired while it is in use as an old name, even when `isRetired` returns true.
 
 ## Value templates
 
@@ -122,7 +172,7 @@ It reads `boolean`, string choices fixed with `valid()`, number integer, minimum
 
 ### Full-screen editor
 
-The editor shows feature switches, keys in the current group, and help on one screen. Required fields, errors, and the number of changes appear at the top. Values stay in memory until saved. Secret values are masked on screen and while editing; editing starts with an empty input. Pressing Enter with it empty keeps the existing value. An existing protected key cannot be changed. The editor does not use a mouse, and terminal text selection and copying continue to work.
+The editor shows feature switches, keys in the current group, and help on one screen. Required fields, errors, and the number of changes appear at the top. Values stay in memory until saved. Secret values are masked on screen and while editing; editing starts with an empty input. Pressing Enter with it empty keeps the existing value. An existing protected key cannot be changed. The editor does not use a mouse, and terminal text selection and copying continue to work. When multiple files are read, the title shows the number of read-only files. Values from another file show `다른 파일` (Other file); values filled through an old name or alternative show `옛 이름 사용` (Old name in use) or `대체 키 사용` (Alternative key in use). Values from another file show only the state of switches and choice fields and are not written to the target file. The feature list shows bundle states as `켜짐` (On), `일부만` (Partial), and `꺼짐` (Off); missing keys in a partial bundle show `함께 필요` (Needed together).
 
 | Shortcut | Action |
 | --- | --- |
@@ -141,13 +191,15 @@ The editor shows feature switches, keys in the current group, and help on one sc
 
 ### Sequential prompts
 
-1. Shows the target file and environment. Existing values are not displayed. Ctrl+C can cancel before saving.
-2. Asks whether to use each feature switch.
-3. Generates empty required fields marked for generation and prompts for the rest by group. Invalid values are requested again.
-4. If a recommendation for an enabled feature is empty, asks whether to fill it in.
-5. Additional settings let users choose a group and keys to fill optional values or change existing ones.
-6. If retired keys exist, asks whether to comment them out. The default answer is Yes.
-7. Shows a change summary and asks to save. Then prints the check result.
+1. Shows the target file and environment. It also shows files read only and gives the reason for files it could not read, such as `파일 문제 — <path> (없습니다)` (File problem — <path> (Does not exist)). Existing values are not displayed. Ctrl+C can cancel before saving.
+2. If the target file has keys under old names, asks whether to rename them.
+3. Asks whether to use each feature switch.
+4. Generates empty required fields marked for generation and prompts for the rest by group. It does not ask for values filled by another file, an old name, or an alternative. Invalid values are requested again.
+5. If a recommendation for an enabled feature or the current environment is empty, asks whether to fill it in.
+6. If any feature bundle is partial, asks whether to fill its remaining values.
+7. Additional settings let users choose a group and keys to fill optional values or change existing ones.
+8. If retired keys exist, asks whether to comment them out. The default answer is Yes.
+9. Shows a change summary and asks to save. Then prints the check result.
 
 ### File handling
 
@@ -157,18 +209,21 @@ The editor shows feature switches, keys in the current group, and help on one sc
 - When saving an existing file, envpanel backs it up as `<file>.bak-<UTC timestamp>`, for example, `.env.bak-2026-12-16T01-02-03-456Z`. It writes a temporary file in the same directory and then replaces the target. If the target changes while setup is running, it stops without overwriting it.
 - New files and backups have permission `0600`. Existing file permissions and ownership are preserved, and the backup retains the original owner.
 - Only regular files are handled. Symbolic links and `.env.example` are rejected. If there are no changes, the file is not written.
+- Renaming an old name changes only the key name on that line. Its value and quotes stay the same. If a line for the new name already exists, its value is filled and the old line is commented out without its value under the reason `새 이름으로 옮김` (Moved to the new name).
+- Files read only are never written.
+- After saving, if the target file or backup is inside a git repository and git does not ignore it, envpanel prints `git에서 무시되지 않는 파일입니다. 커밋하지 않도록 주의하세요: <파일>` (This file is not ignored by git. Take care not to commit it: <file>). Saving continues. The check is skipped if git is unavailable or the file is outside a repository.
 
 ## Programmatic use
 
 The package is CommonJS and can also be imported from ESM with `import { createEnvTool } from 'envpanel'`. Type declarations are included.
 
-`createEnvTool(config)` returns `setup`, `check`, `guide`, and `cli`. All options are optional. The default target is `.env` in the current directory.
+`createEnvTool(config)` returns `setup`, `check`, `guide`, and `cli`. All options are optional. The default target is `.env` in the current directory, or the `defaultFiles` list when declared.
 
 | Function | Signature and result |
 | --- | --- |
 | `guide` | `guide({ env?, key? })` returns an array of guidance strings (`string[]`). |
-| `check` | `check({ rootDir?, file?, env? })` returns `EnvCheckResult`, with `env`, `file`, `fileExists`, `switches`, `warnings`, `validationIssues`, `missingCodeKeys`, `missingRequiredKeys`, `missingHelp`, `missingCodeKeyGroups`, `unusedKeys`, and `retiredKeys`. |
-| `setup` | `setup({ rootDir?, file?, env?, clean?, mode?, prompts?, output?, terminal? })` returns `Promise<{ changed, backupFile?, check }>`. |
+| `check` | `check({ rootDir?, file?, files?, env? })` returns `EnvCheckResult`, with `env`, `file`, `files`, `fileExists`, `fileProblems`, `switches`, `features`, `warnings`, `validationIssues`, `missingCodeKeys`, `missingRequiredKeys`, `missingHelp`, `missingCodeKeyGroups`, `legacyKeys`, `libraryKeys`, `unusedKeys`, and `retiredKeys`. `files` lists files read; `fileProblems` has `{ file, reason }` (`missing`, `directory`, `not-file`); `features` has `{ name, keys, state, missing }` (`on`, `partial`, `off`); and `legacyKeys` has `{ key, preferred }`. |
+| `setup` | `setup({ rootDir?, file?, files?, env?, clean?, mode?, prompts?, output?, terminal? })` returns `Promise<{ changed, backupFile?, check }>`. |
 | `cli` | `cli(command, args = process.argv.slice(2))` prints the result and sets `process.exitCode`. command is `setup`, `check`, or `guide`. |
 
 `prompts` is a `SetupPrompts` object with `input`, `password`, `select`, `checkbox`, and `confirm` functions. `output` is a function that prints a line, defaulting to `console.log`. `terminal` accepts editor input, output, and an abort signal as `{ stdin, stdout, signal }`.
@@ -187,7 +242,7 @@ Helper functions:
 | `unitLabel(unit)`, `switchStates(value)` | Return the unit label and switch states. |
 | `valueFromJoi(description)` | Returns `{ value?, default? }` from Joi description JSON. |
 
-Main types: `EnvConfig`, `EnvField`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, and `Values`.
+Main types: `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, and `Values`.
 
 ## Development
 
