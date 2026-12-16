@@ -3,6 +3,7 @@ import { fit, visibleWidth, wrap } from './text';
 import { unitLabel } from '../values';
 import type { EditorModel } from './model';
 import type { TerminalFrame } from './terminal';
+import type { EditorGroupStatusCode, EditorStatusCode } from '../messages/types';
 
 const BASE: Style = [49, 39];
 const ROW: Style = [49, 39];
@@ -11,7 +12,7 @@ export function renderEditor(model: EditorModel): TerminalFrame {
   const canvas = makeCanvas(model.cols, model.rows, BASE);
   let cursor: { x: number; y: number } | undefined;
   if (model.cols < 80 || model.rows < 24) {
-    const text = `창을 80×24 이상으로 키워 주세요 (현재 ${model.cols}×${model.rows}). 중단하려면 Ctrl+C`;
+    const text = model.project.messages.editor.smallWindow(model.cols, model.rows);
     canvas.drawText(0, Math.max(0, Math.floor(model.rows / 2)), text, model.cols, BASE, 'center');
     return { screen: serializeCanvas(canvas) };
   }
@@ -26,10 +27,10 @@ export function renderEditor(model: EditorModel): TerminalFrame {
   const summary = makeSummary(model);
   const fileState = [
     ...(model.project.env ? [model.project.env] : []),
-    model.fileExists ? '기존 파일' : '새 파일',
-    ...(model.readOnlyFiles.length ? [`읽기 전용 ${model.readOnlyFiles.length}개`] : []),
+    model.fileExists ? model.project.messages.editor.existingFile() : model.project.messages.editor.newFile(),
+    ...(model.readOnlyFiles.length ? [model.project.messages.editor.readOnly(model.readOnlyFiles.length)] : []),
   ];
-  const title = `${model.project.config.title ?? '환경 설정'}  ${model.displayFile} (${fileState.join(', ')})`;
+  const title = `${model.project.config.title ?? model.project.messages.editor.defaultTitle()}  ${model.displayFile} (${fileState.join(', ')})`;
   const summaryWidth = visibleWidth(summary.text);
   const titleWidth = Math.max(0, model.cols - summaryWidth - 2);
   const fittedTitle = fit(title, titleWidth);
@@ -42,7 +43,7 @@ export function renderEditor(model: EditorModel): TerminalFrame {
 
   const left = { x: 0, y: mainY, w: sidebarWidth, h: mainHeight };
   const right = { x: sidebarWidth, y: mainY, w: fieldWidth, h: mainHeight };
-  drawFrame(canvas, left, '기능', model.focus === 'groups', model.focus === 'groups' ? [49, 39] : [49, 2]);
+  drawFrame(canvas, left, model.project.messages.editor.groupsPane(), model.focus === 'groups', model.focus === 'groups' ? [49, 39] : [49, 2]);
   drawFrame(canvas, right, groupTitle(model.group), model.focus === 'fields', model.focus === 'fields' ? [49, 39] : [49, 2]);
 
   const visibleRows = Math.max(0, mainHeight - 2);
@@ -56,8 +57,9 @@ export function renderEditor(model: EditorModel): TerminalFrame {
     const selected = current && model.focus === 'groups';
     const rowStyle = selected ? SELECTED : current ? [49, 1, 39] : ROW;
     if (selected) canvas.fill(1, y, sidebarWidth - 2, SELECTED);
-    const status = model.groupStatus(group);
-    const statusStyle = selected ? SELECTED : semanticStyle(status);
+    const statusCode = model.groupStatusCode(group);
+    const status = model.project.messages.editor.groupStatus(statusCode);
+    const statusStyle = selected ? SELECTED : semanticStyle(statusCode);
     const nameWidth = Math.max(1, sidebarWidth - 4 - visibleWidth(status));
     canvas.drawText(2, y, group.name, nameWidth, rowStyle);
     if (status) canvas.drawText(sidebarWidth - 1 - visibleWidth(status), y, status, visibleWidth(status), statusStyle);
@@ -103,13 +105,14 @@ export function renderEditor(model: EditorModel): TerminalFrame {
       let content = raw;
       if (raw && !switches && key !== model.environmentKey && type.type !== 'choice') {
         if (type.type === 'duration' && suffix) content += ` (${suffix})`;
-        else if (type.type === 'number' && model.project.unitOf(key)) content += ` ${unitLabel(model.project.unitOf(key)!)}${suffix ? ` (${suffix})` : ''}`;
+        else if (type.type === 'number' && model.project.unitOf(key)) content += ` ${unitLabel(model.project.unitOf(key)!, model.project.locale)}${suffix ? ` (${suffix})` : ''}`;
       }
       canvas.drawText(valueX, y, content, valueWidth, displayedStyle);
     }
-    const status = model.status(key);
+    const statusCode = model.statusCode(key);
+    const status = model.project.messages.editor.status(statusCode);
     const statusX = sidebarWidth + 1 + innerWidth - statusWidth - 1;
-    canvas.drawText(statusX, y, status, statusWidth, selected ? SELECTED : semanticStyle(status), 'right');
+    canvas.drawText(statusX, y, status, statusWidth, selected ? SELECTED : semanticStyle(statusCode), 'right');
   }
   if (keys.length > visibleRows && visibleRows > 0) {
     canvas.drawText(model.cols - 8, mainY + mainHeight - 1, `${model.selectedField + 1}/${keys.length}`, 7, [49, 2], 'right');
@@ -129,10 +132,10 @@ function makeSummary(model: EditorModel): { text: string; parts: { text: string;
   const parts = [
     { text: '*', style: [49, 91] },
     { text: ' ', style: [49, 39] },
-    { text: `필수 ${required - missing}/${required}`, style: missing ? [49, 33] : [49, 32] },
+    { text: model.project.messages.editor.requiredSummary(required - missing, required), style: missing ? [49, 33] : [49, 32] },
     { text: '   ', style: [49, 39] },
-    { text: `오류 ${errors}`, style: errors ? [49, 91] : [49, 2] },
-    ...(changes ? [{ text: '   ', style: [49, 39] }, { text: `변경 ${changes}`, style: [49, 36] }] : []),
+    { text: model.project.messages.editor.errorsSummary(errors), style: errors ? [49, 91] : [49, 2] },
+    ...(changes ? [{ text: '   ', style: [49, 39] }, { text: model.project.messages.editor.changedSummary(changes), style: [49, 36] }] : []),
   ];
   return { text: parts.map((part) => part.text).join(''), parts };
 }
@@ -143,14 +146,17 @@ function groupTitle(group: { name: string; sectionComment?: string }): string {
   return match ? `${match[1]}${match[2] ? ` (${match[2]})` : ''}` : source;
 }
 
-function semanticStyle(status: string): Style {
-  if (status.startsWith('오류') || status === '형식 오류') return [49, 91];
-  if (status === '일부만' || status === '함께 필요') return [49, 33];
-  if (status === '켜짐') return [49, 32];
-  if (status.includes('남음') || status === '비어 있음' || status === '추천값 확인') return [49, 33];
-  if (status === '입력됨' || status === '완료') return [49, 32];
-  if (status === '변경됨' || status === '자동 생성됨') return [49, 36];
-  if (status === '보호됨') return [49, 32];
+function semanticStyle(status: EditorStatusCode | EditorGroupStatusCode): Style {
+  if (typeof status === 'string') {
+    if (status === 'invalid') return [49, 91];
+    if (status === 'needed' || status === 'empty' || status === 'suggested') return [49, 33];
+    if (status === 'set' || status === 'protected') return [49, 32];
+    if (status === 'changed' || status === 'generated') return [49, 36];
+    return [49, 2];
+  }
+  if (status.kind === 'error') return [49, 91];
+  if (status.kind === 'partial' || status.kind === 'left') return [49, 33];
+  if (status.kind === 'on' || status.kind === 'done') return [49, 32];
   return [49, 2];
 }
 
@@ -161,13 +167,15 @@ function drawHelp(model: EditorModel, canvas: Canvas, helpY: number, footerY: nu
   const lines: { text: string; style: Style; parts?: { text: string; style: Style }[] }[] = [];
   if (key) {
     const requirement = model.requirement(key);
-    const status = model.status(key);
-    const displayStatus = !(requirement.startsWith('생략 가능') && status === '생략 가능');
+    const requirementCode = model.requirementCode(key);
+    const statusCode = model.statusCode(key);
+    const status = model.project.messages.editor.status(statusCode);
+    const displayStatus = !(requirementCode.startsWith('optional') && statusCode === 'optional');
     const parts = [
       { text: key, style: [49, 1, 39] },
       { text: '  ', style: [49, 2] },
       { text: requirement, style: model.project.required(key, model.effectiveValues) ? [49, 91] : [49, 2] },
-      ...(displayStatus ? [{ text: ', ', style: [49, 2] }, { text: status, style: semanticStyle(status) }] : []),
+      ...(displayStatus ? [{ text: ', ', style: [49, 2] }, { text: status, style: semanticStyle(statusCode) }] : []),
     ];
     lines.push({ text: parts.map((part) => part.text).join(''), style: ROW, parts });
     if (issue) lines.push(...wrap(issue.message ?? issue.type, model.cols - 2).map((text) => ({ text, style: [49, 91] })));
@@ -211,13 +219,13 @@ function drawFooter(model: EditorModel, canvas: Canvas, y: number): void {
     return;
   }
   const entries: { id: string; label: string; priority: number; run: () => void }[] = [
-    { id: 'enter', label: 'Enter 편집', priority: 3, run: () => model.dispatch({ type: 'key', key: 'enter' }) },
-    { id: 'space', label: 'Space 켜기/끄기', priority: 0, run: () => model.dispatch({ type: 'key', key: 'space' }) },
-    { id: 'ctrl-g', label: 'Ctrl+G 새 키', priority: 1, run: () => model.dispatch({ type: 'key', key: 'ctrl-g' }) },
-    { id: 'ctrl-n', label: 'Ctrl+N 다음 빈칸', priority: 4, run: () => model.dispatch({ type: 'key', key: 'ctrl-n' }) },
-    { id: 'ctrl-s', label: 'Ctrl+S 저장', priority: 5, run: () => model.dispatch({ type: 'key', key: 'ctrl-s' }) },
-    { id: 'f1', label: 'F1 도움말', priority: 2, run: () => model.dispatch({ type: 'key', key: 'f1' }) },
-    { id: 'esc', label: 'Esc 종료', priority: 6, run: () => model.dispatch({ type: 'key', key: 'esc' }) },
+    { id: 'enter', label: `Enter ${model.project.messages.editor.hotkey('Enter')}`, priority: 3, run: () => model.dispatch({ type: 'key', key: 'enter' }) },
+    { id: 'space', label: `Space ${model.project.messages.editor.hotkey('Space')}`, priority: 0, run: () => model.dispatch({ type: 'key', key: 'space' }) },
+    { id: 'ctrl-g', label: `Ctrl+G ${model.project.messages.editor.hotkey('Ctrl+G')}`, priority: 1, run: () => model.dispatch({ type: 'key', key: 'ctrl-g' }) },
+    { id: 'ctrl-n', label: `Ctrl+N ${model.project.messages.editor.hotkey('Ctrl+N')}`, priority: 4, run: () => model.dispatch({ type: 'key', key: 'ctrl-n' }) },
+    { id: 'ctrl-s', label: `Ctrl+S ${model.project.messages.editor.hotkey('Ctrl+S')}`, priority: 5, run: () => model.dispatch({ type: 'key', key: 'ctrl-s' }) },
+    { id: 'f1', label: `F1 ${model.project.messages.editor.hotkey('F1')}`, priority: 2, run: () => model.dispatch({ type: 'key', key: 'f1' }) },
+    { id: 'esc', label: `Esc ${model.project.messages.editor.hotkey('Esc')}`, priority: 6, run: () => model.dispatch({ type: 'key', key: 'esc' }) },
   ];
   const shown = new Set(entries.map((entry) => entry.id));
   const used = () => entries.filter((entry) => shown.has(entry.id)).reduce((width, entry, index) => width + visibleWidth(entry.label) + (index ? 2 : 0), 0);

@@ -9,6 +9,9 @@ import { writeEnvFile } from './storage';
 import { EditorModel, type EditorFilePlan } from './editor/model';
 import { runEditor } from './editor/run';
 import type { SetupOptions, SetupPrompts, Values } from './types';
+import type { SetupAction } from './messages/types';
+import { visibleWidth } from './editor/text';
+import { messagesFor } from './messages';
 
 export interface SetupResult {
   changed: boolean;
@@ -31,12 +34,12 @@ export function buildSetupFile(
     readOnlyValues?: Values;
   },
 ): EditorFilePlan {
-  const document = parseEnvFile(originalText);
-  const actions = new Map<string, string>();
+  const document = parseEnvFile(originalText, project.locale);
+  const actions = new Map<string, SetupAction>();
   const today = options.today ?? new Date().toISOString().slice(0, 10);
   for (const [oldKey, newKey] of options.renames ?? []) {
     renameDocument(document, oldKey, newKey, today);
-    actions.set(oldKey, `${newKey} 이름으로 변경`);
+    actions.set(oldKey, { kind: 'rename', to: newKey });
   }
   const originalValues = document.activeValues();
   const mergedValues = { ...(options.readOnlyValues ?? {}), ...values };
@@ -57,26 +60,26 @@ export function buildSetupFile(
     if (hasValue(next)) {
       if (previous !== next) {
         document.setValue(key, next);
-        actions.set(key, previous === undefined || !hasValue(previous) ? '추가' : '변경');
+        actions.set(key, { kind: previous === undefined || !hasValue(previous) ? 'add' : 'change' });
       }
       continue;
     }
     const explicitlyRemoved = !Object.prototype.hasOwnProperty.call(values, key);
     const blankOptional = previous !== undefined && !hasValue(previous) && !project.required(key, mergedValues);
     if (previous !== undefined && (explicitlyRemoved || blankOptional)) {
-      for (const moved of document.commentOut([key], today, '기본값 사용', true)) actions.set(moved, '주석 처리');
+      for (const moved of document.commentOut([key], today, project.messages.files.commentReasonDefault(), true)) actions.set(moved, { kind: 'comment' });
     }
   }
 
   const retiredKeys = [...document.activeKeys()].filter((key) => project.isRetiredKey(key, mergedValues));
   if (options.clean) {
-    for (const key of retiredKeys) actions.set(key, '백업에만 보관');
+    for (const key of retiredKeys) actions.set(key, { kind: 'backup' });
   } else {
-    for (const key of document.commentOut(options.retiredToComment ?? retiredKeys, today)) actions.set(key, '주석 처리');
+    for (const key of document.commentOut(options.retiredToComment ?? retiredKeys, today)) actions.set(key, { kind: 'comment' });
   }
 
-  const blankKeys = [...actions].filter(([key, action]) => action === '주석 처리' && project.keys.includes(key)).map(([key]) => key);
-  const keepGroups = alreadyGrouped && ![...actions.values()].includes('주석 처리');
+  const blankKeys = [...actions].filter(([key, action]) => action.kind === 'comment' && project.keys.includes(key)).map(([key]) => key);
+  const keepGroups = alreadyGrouped && ![...actions.values()].some((action) => action.kind === 'comment');
   const contents = !options.fileExists || options.clean || keepGroups
     ? document.groupedText(project.groups, new Set(options.clean ? retiredKeys : []))
     : document.toString();
@@ -89,7 +92,7 @@ export function renameDocument(document: ReturnType<typeof parseEnvFile>, oldKey
   if (document.activeKeys().has(newKey)) {
     document.setValue(newKey, oldValue);
     document.setValue(oldKey, '');
-    document.commentOut([oldKey], today, '새 이름으로 옮김', true);
+    document.commentOut([oldKey], today, messagesFor(document.locale).files.commentReasonMoved(), true);
   } else document.rename(oldKey, newKey);
 }
 
@@ -116,11 +119,11 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   const output = options.output ?? console.log;
   const stat = fs.lstatSync(target, { throwIfNoEntry: false });
   if (stat && !stat.isFile())
-    throw new Error('일반 파일만 설정할 수 있습니다. 심볼릭 링크는 지원하지 않습니다.');
+    throw new Error(project.messages.setup.regularFileOnly());
   if (path.basename(target) === '.env.example')
-    throw new Error('예시 파일 대신 실제 설정 파일을 지정하세요.');
+    throw new Error(project.messages.setup.exampleTarget());
   const originalText = stat ? fs.readFileSync(target, 'utf8') : '';
-  const document = parseEnvFile(originalText);
+  const document = parseEnvFile(originalText, project.locale);
   const readOnly = readEnvFiles({ ...resolvedFiles, paths: resolvedFiles.paths.slice(1) });
   const readOnlyValues = readOnly.values;
   const environment = project.config.environment;
@@ -137,12 +140,12 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   const wantsEditor = mode === 'editor' || (mode === 'auto' && !options.prompts);
   const terminalAvailable = !!terminalIn.isTTY && !!terminalOut.isTTY && typeof terminalIn.setRawMode === 'function';
   if (wantsEditor && mode === 'editor' && !terminalAvailable)
-    throw new Error('터미널에서 실행해 주세요');
+    throw new Error(project.messages.setup.terminalRequired());
   if (wantsEditor && terminalAvailable) {
     const cols = terminalOut.columns ?? 80;
     const rows = terminalOut.rows ?? 24;
     if ((cols < 80 || rows < 24) && mode !== 'editor') {
-      (options.output ?? console.log)('터미널이 80×24보다 작아 한 항목씩 묻는 방식으로 진행합니다.');
+      (options.output ?? console.log)(project.messages.setup.smallTerminal(cols, rows));
     } else {
       outputReadOnlyInfo();
       const renameCandidates = findRenameCandidates(project, document, readOnlyValues);
@@ -169,26 +172,26 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
         stdin: terminalIn,
         stdout: terminalOut,
         signal: options.terminal?.signal,
-        save: (contents, prior) => writeEnvFile(target, contents, prior),
+        save: (contents, prior) => writeEnvFile(target, contents, prior, project.locale),
       });
       if (result.aborted) {
-        const error = new Error('중단했습니다. 저장하지 않은 변경은 버렸습니다.');
+        const error = new Error(project.messages.setup.aborted());
         error.name = 'EnvSetupAborted';
         throw error;
       }
       const finalOptions = { ...options, env: model.project.env };
       if (model.savedAny) {
-        (options.output ?? console.log)(`저장 완료: ${displayTarget(root, target)}`);
-        if (model.backupFile) (options.output ?? console.log)(`원본 백업: ${displayTarget(root, model.backupFile)}`);
+        (options.output ?? console.log)(project.messages.setup.saved(displayTarget(root, target)));
+        if (model.backupFile) (options.output ?? console.log)(project.messages.setup.backup(displayTarget(root, model.backupFile)));
         outputGitWarnings([target, ...(model.backupFile ? [model.backupFile] : [])]);
-      } else (options.output ?? console.log)('저장하지 않았습니다.');
+      } else (options.output ?? console.log)(project.messages.setup.notSaved());
       const checkResult = runCheck(model.project, finalOptions, resolvedFiles);
       for (const line of formatCheckReport(checkResult)) (options.output ?? console.log)(line);
       return { changed: model.savedAny, ...(model.backupFile ? { backupFile: model.backupFile } : {}), check: checkResult };
     }
   }
   const prompts = options.prompts ?? DEFAULT_PROMPTS;
-  const actions = new Map<string, string>();
+  const actions = new Map<string, SetupAction>();
   const currentValues = () => Object.fromEntries(document.activeValues());
   const mergedValues = (): Record<string, string> => ({ ...readOnlyValues, ...currentValues() });
   const { config, groups, keys, toggles, env } = project;
@@ -199,20 +202,20 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   let protectedGenerationCancelled = false;
 
   output(
-    `파일 ${displayTarget(root, target)}${env ? `, 환경 ${env}` : ''}, ${stat ? '기존 설정 수정' : '새 파일 만들기'}`,
+    project.messages.setup.header(displayTarget(root, target), env, !!stat),
   );
   outputReadOnlyInfo();
-  output('기존 값은 표시하지 않습니다. 저장 전까지 Ctrl+C로 취소할 수 있습니다.');
-  if (options.clean && stat) output('정리할 때 기존 주석과 폐기된 키는 원본 백업에만 남깁니다.');
+  output(project.messages.setup.hideValues());
+  if (options.clean && stat) output(project.messages.setup.cleanInfo());
   const renames = new Map<string, string>();
   for (const { key, preferred } of findRenameCandidates(project, document, readOnlyValues)) {
     if (!(await prompts.confirm({
-      message: `${key} 대신 ${preferred} 이름으로 바꿀까요? 값은 그대로 둡니다.`,
+      message: project.messages.setup.confirmRename(key, preferred),
       default: true,
     }))) continue;
     renameDocument(document, key, preferred, today);
     renames.set(key, preferred);
-    actions.set(key, `${preferred} 이름으로 변경`);
+    actions.set(key, { kind: 'rename', to: preferred });
   }
   const initial = currentValues();
   if (environment) {
@@ -221,22 +224,22 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   }
 
   const always = keys.filter((key) => fields[key].required === true);
-  if (always.length) listKeys('항상 필수', always);
+  if (always.length) listKeys(project.messages.setup.alwaysRequired(), always);
   const environmentRequired = keys.filter((key) => {
     const rule = fields[key].required;
     return typeof rule === 'object' && 'env' in rule && project.required(key, initial);
   });
-  if (environmentRequired.length) listKeys(`${env} 환경 필수`, environmentRequired);
+  if (environmentRequired.length) listKeys(project.messages.setup.environmentRequired(env), environmentRequired);
   for (const key of toggles) {
     const conditional = keys.filter((name) => {
       const rule = fields[name].required;
       return typeof rule === 'object' && 'when' in rule && rule.when === key;
     });
-    if (conditional.length) listKeys(`${key}=true일 때만 필수`, conditional);
+    if (conditional.length) listKeys(project.messages.setup.conditionalRequired(key), conditional);
     for (const line of project.help(key)) output(line);
     const mergedBefore = mergedValues();
     const enabled = await prompts.confirm({
-      message: `${fields[key].toggle} 기능을 사용할까요? (${key})`,
+      message: project.messages.setup.confirmToggle(fields[key].toggle ?? '', key),
       default: project.enabled(key, mergedBefore),
     });
     const targetValue = currentValues()[key];
@@ -256,11 +259,11 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   const missing = [...required].filter((key) => !project.satisfied(key, effective));
   const manual = missing.filter((key) => !fields[key].generate || fields[key].protect);
   const automatic = missing.filter((key) => fields[key].generate && !fields[key].protect);
-  output(`필수 ${required.size}개 중 ${required.size - missing.length}개 설정됨`);
-  if (manual.length) listKeys('  직접 입력 또는 추천값 확인', manual);
+  output(project.messages.setup.requiredCount(required.size - missing.length, required.size));
+  if (manual.length) listKeys(project.messages.setup.manualGroup(), manual);
   if (automatic.length) {
-    listKeys('  자동 생성', automatic);
-    output('    기존 키를 가져오려면 추가 설정에서 직접 입력하세요.');
+    listKeys(project.messages.setup.automaticGroup(), automatic);
+    output(project.messages.setup.existingKeyHint());
     for (const source of new Set(automatic.map((key) => fields[key].source))) {
       if (source) output(`    ${source}`);
     }
@@ -269,7 +272,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   const blank = keys.filter(
     (key) => !asked.has(key) && !required.has(key) && values[key] !== undefined && !hasValue(values[key]),
   );
-  for (const key of document.commentOut(blank, today, '기본값 사용', true)) actions.set(key, '주석 처리');
+  for (const key of document.commentOut(blank, today, project.messages.files.commentReasonDefault(), true)) actions.set(key, { kind: 'comment' });
 
   for (const key of automatic) {
     if (!project.satisfied(key, mergedValues())) generate(key);
@@ -277,7 +280,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   for (const group of groups) {
     const pending = group.keys.filter((key) => manual.includes(key));
     if (!pending.length) continue;
-    output(`필수 항목: ${group.name}`);
+    output(project.messages.setup.requiredGroup(group.name));
     for (const key of pending) {
       if (!project.satisfied(key, mergedValues())) await askAndStore(key);
       if (protectedGenerationCancelled) return cancelledResult();
@@ -287,10 +290,10 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   if (protectedGenerationCancelled) return cancelledResult();
 
   for (const { purpose, keys: pending } of project.recommendations(mergedValues())) {
-    listKeys(`${purpose} 시 필요 (생략 가능)`, pending);
+    listKeys(project.messages.setup.recommendationHeading(purpose), pending);
     if (
       await prompts.confirm({
-        message: `${purpose}에 필요한 값을 채울까요?`,
+        message: project.messages.setup.fillRecommendation(purpose),
         default: true,
       })
     ) {
@@ -302,10 +305,10 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   }
 
   for (const feature of project.features(mergedValues()).filter((item) => item.state === 'partial')) {
-    listKeys(`${feature.name} 기능에 함께 필요 (생략 가능)`, feature.missing);
+    listKeys(project.messages.setup.featureHeading(feature.name), feature.missing);
     if (
       await prompts.confirm({
-        message: `${feature.name} 기능에 필요한 값을 채울까요?`,
+        message: project.messages.setup.fillFeature(feature.name),
         default: true,
       })
     ) {
@@ -328,7 +331,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     .filter((group) => group.keys.length);
   if (editable.length) {
     const selected = await prompts.checkbox({
-      message: '추가 설정: 생략 가능한 항목을 입력하거나 기존 값을 바꿉니다 (스페이스로 선택, 엔터로 건너뛰기)',
+      message: project.messages.setup.extraSettingsPrompt(),
       pageSize: 12,
       choices: editable.map((group) => ({
         name: group.sectionComment?.replace(/^#\s*/, '') ?? group.name,
@@ -338,22 +341,22 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     for (const group of editable.filter((group) => selected.includes(group.name))) {
       const current = currentValues();
       const selectedKeys = await prompts.checkbox({
-        message: `${group.name}: 입력하거나 변경할 키`,
+        message: project.messages.setup.groupPrompt(group.name),
         pageSize: 12,
         choices: group.keys.map((key) => {
           const fallback = project.suggestion(key);
           const merged = mergedValues();
           const status = hasValue(current[key])
-            ? '설정됨'
+            ? project.messages.setup.statusSet()
             : hasValue(readOnlyValues[key])
-              ? '다른 파일'
+              ? project.messages.setup.statusOtherFile()
               : project.filled(key, merged)
-                ? '옛 이름 사용'
+                ? project.messages.setup.statusOldName()
                 : project.satisfied(key, merged)
-                  ? '대체 키 사용'
+                  ? project.messages.setup.statusAlternate()
                   : fallback
-                    ? `기본값 ${fallback}`
-                    : '미설정';
+                    ? project.messages.setup.statusDefault(fallback)
+                    : project.messages.setup.statusMissing();
           return { name: `[${project.label(key)}] ${key} (${status})`, value: key };
         }),
       });
@@ -368,43 +371,43 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
 
   const retired = [...document.activeKeys()].filter((key) => project.isRetiredKey(key, mergedValues()));
   if (options.clean) {
-    for (const key of retired) actions.set(key, '백업에만 보관');
+    for (const key of retired) actions.set(key, { kind: 'backup' });
   } else if (
     retired.length &&
     (await prompts.confirm({
-      message: `폐기된 키를 주석 처리할까요? ${retired.join(', ')}`,
+      message: project.messages.setup.retiredPrompt(retired.join(', ')),
       default: true,
     }))
   ) {
-    for (const key of document.commentOut(retired, today)) actions.set(key, '주석 처리');
+    for (const key of document.commentOut(retired, today)) actions.set(key, { kind: 'comment' });
   }
 
   const filePlan = buildSetupFile(project, originalText, currentValues(), {
     fileExists: !!stat,
     clean: options.clean,
     today,
-    retiredToComment: options.clean ? [] : retired.filter((key) => actions.get(key) === '주석 처리'),
+    retiredToComment: options.clean ? [] : retired.filter((key) => actions.get(key)?.kind === 'comment'),
     renames,
     readOnlyValues,
   });
-  for (const [key, action] of filePlan.actions) if (!actions.has(key)) actions.set(key, action as '추가' | '변경' | '자동 생성' | '주석 처리' | '백업에만 보관');
+  for (const [key, action] of filePlan.actions) if (!actions.has(key)) actions.set(key, action);
   const contents = filePlan.contents;
   if (contents === originalText) {
-    output('변경 사항이 없습니다.');
+    output(project.messages.setup.noChanges());
     return { changed: false, check: report() };
   }
 
-  output('변경 요약');
-  if (options.clean && stat) output('  기존 주석을 백업하고 설정을 기능별로 정렬');
-  for (const [key, action] of actions) output(`  ${key} ${action}`);
-  if (!(await prompts.confirm({ message: '저장할까요?', default: true }))) {
-    output('저장하지 않았습니다.');
+  output(project.messages.setup.summaryTitle());
+  if (options.clean && stat) output(project.messages.setup.cleanSummary());
+  for (const [key, action] of actions) output(`  ${key} ${project.messages.setup.action(action)}`);
+  if (!(await prompts.confirm({ message: project.messages.setup.savePrompt(), default: true }))) {
+    output(project.messages.setup.notSaved());
     return { changed: false, check: check() };
   }
 
-  const backupFile = writeEnvFile(target, contents, stat ? originalText : undefined);
-  output(`저장 완료: ${displayTarget(root, target)}`);
-  if (backupFile) output(`원본 백업: ${displayTarget(root, backupFile)}`);
+  const backupFile = writeEnvFile(target, contents, stat ? originalText : undefined, project.locale);
+  output(project.messages.setup.saved(displayTarget(root, target)));
+  if (backupFile) output(project.messages.setup.backup(displayTarget(root, backupFile)));
   outputGitWarnings([target, ...(backupFile ? [backupFile] : [])]);
   return { changed: true, ...(backupFile ? { backupFile } : {}), check: report() };
 
@@ -414,7 +417,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     let line = label + ':';
     for (const [index, name] of names.entries()) {
       const entry = index === names.length - 1 ? name : name + ',';
-      if (line.replace(/[가-힣]/g, '  ').length + entry.length + 1 > width) {
+      if (visibleWidth(line) + visibleWidth(entry) + 1 > width) {
         output(line);
         line = '   ';
       }
@@ -430,49 +433,44 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
   }
 
   function cancelledResult(): SetupResult {
-    output('새 키 생성을 취소했습니다. 파일은 변경되지 않았습니다.');
+    output(project.messages.setup.cancelledGeneration());
     return { changed: false, check: report() };
   }
 
   function outputReadOnlyInfo(): void {
     for (const problem of readOnly.fileProblems) {
-      const reason = problem.reason === 'missing'
-        ? '없습니다'
-        : problem.reason === 'directory'
-          ? '디렉터리입니다'
-          : '일반 파일이 아닙니다';
-      output(`파일 문제 — ${problem.file} (${reason}). 이 파일은 읽지 않고 진행합니다.`);
+      output(`${project.messages.check.fileProblem(problem.file, problem.reason)}. ${project.messages.setup.skipFileProblem()}`);
     }
-    if (readOnly.files.length) output(`값만 읽는 파일: ${readOnly.files.join(', ')}`);
+    if (readOnly.files.length) output(project.messages.setup.readOnlyFiles(readOnly.files.join(', ')));
   }
 
   function outputGitWarnings(files: string[]): void {
-    for (const warning of gitIgnoreWarnings(root, files)) output(warning);
+    for (const warning of gitIgnoreWarnings(root, files, project.locale)) output(warning);
   }
 
-  function setAndRecord(key: string, value: string, action?: '자동 생성'): void {
+  function setAndRecord(key: string, value: string, action?: SetupAction): void {
     const previous = document.activeValues().get(key);
     if (fields[key].protect && hasValue(previous) && previous !== value) {
-      throw new Error(`${key} 보호 키는 교체할 수 없습니다.`);
+      throw new Error(project.messages.setup.protectedReplacement(key));
     }
     if (previous === value) return;
     document.setValue(key, value);
-    actions.set(key, action ?? (hasValue(initial[key]) ? '변경' : '추가'));
+    actions.set(key, action ?? { kind: hasValue(initial[key]) ? 'change' : 'add' });
   }
 
   function generate(key: string, confirmedNewEnvironment = false): void {
     if (fields[key].protect && hasValue(currentValues()[key])) return;
     if (fields[key].protect && !confirmedNewEnvironment) {
-      throw new Error(`${key} 보호 키는 새 환경 확인 없이 생성할 수 없습니다.`);
+      throw new Error(project.messages.setup.protectedGeneration(key));
     }
     const value = fields[key].generate!();
     if (
       !hasValue(value) ||
       project.validate({ ...mergedValues(), [key]: value }).some((issue) => issue.key === key)
     ) {
-      throw new Error(`${key} 자동 생성값이 유효하지 않습니다. 생성 규칙을 확인하세요.`);
+      throw new Error(project.messages.setup.invalidGenerated(key));
     }
-    setAndRecord(key, value, '자동 생성');
+    setAndRecord(key, value, { kind: 'generate' });
   }
 
   async function repairInvalidValues(): Promise<void> {
@@ -480,10 +478,10 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
       const issue = project.validate(mergedValues())[0];
       if (!issue) return;
       if (!keys.includes(issue.key) || toggles.includes(issue.key) || issue.key === environment?.key) {
-        throw new Error(`검증 오류: ${issue.key} (${issue.message ?? issue.type})`);
+        throw new Error(project.messages.setup.invalidValue(issue.key, issue.message ?? issue.type));
       }
       if (fields[issue.key].protect) {
-        throw new Error(`${issue.key} 보호 키가 유효하지 않습니다. 자동 또는 수동 교체를 중단했습니다.`);
+        throw new Error(project.messages.setup.protectedInvalid(issue.key));
       }
       output(`${issue.key}: ${issue.message ?? issue.type}`);
       await askAndStore(issue.key, true);
@@ -500,13 +498,13 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     const secret = project.secret(key);
     const suggested = project.suggestion(key);
     const hint = keep
-      ? '엔터로 기존 값 유지'
+      ? project.messages.setup.keepExistingHint()
       : elsewhere
-        ? '엔터로 건너뛰기'
+        ? project.messages.setup.skipHint()
         : protectedKey && fields[key].generate
-          ? '기존 암호화 키 입력'
+          ? project.messages.setup.protectedHint()
           : !required.has(key) && !suggested
-            ? '엔터로 생략'
+            ? project.messages.setup.optionalHint()
             : '';
     const title = `[${project.label(key)}] ${key}`;
     const message = hint ? `${title} (${hint})` : title;
@@ -517,11 +515,11 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
     while (true) {
       if (fields[key].generate && !protectedKey) {
         const choice = await prompts.select({
-          message: `${title} 입력 방법`,
+          message: project.messages.setup.inputMethod(title),
           choices: [
-            ...(keep ? [{ name: '기존 키 유지', value: 'keep' }] : elsewhere ? [{ name: '건너뛰기', value: 'keep' }] : []),
-            { name: '새 키 생성', value: 'generate' },
-            { name: '직접 입력', value: 'manual' },
+            ...(keep ? [{ name: project.messages.setup.keepKey(), value: 'keep' }] : elsewhere ? [{ name: project.messages.setup.skip(), value: 'keep' }] : []),
+            { name: project.messages.setup.generateKey(), value: 'generate' },
+            { name: project.messages.setup.enterManually(), value: 'manual' },
           ],
         });
         if (choice === 'keep') return;
@@ -542,13 +540,13 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
           ? [preferred, ...options.filter((option) => option !== preferred)]
           : options;
         const choices = ordered.map((option) => ({ name: option, value: option }));
-        if (required.has(key) && elsewhere) choices.push({ name: '건너뛰기', value: '' });
-        else if (!required.has(key)) choices.push({ name: '비워 두기', value: '' });
+        if (required.has(key) && elsewhere) choices.push({ name: project.messages.setup.skip(), value: '' });
+        else if (!required.has(key)) choices.push({ name: project.messages.setup.leaveEmpty(), value: '' });
         value = await prompts.select({ message, choices });
         if (value === '' && required.has(key) && elsewhere) return;
         if (value === '' && !required.has(key)) {
           if (document.hasKey(key, 'active')) {
-            for (const removed of document.commentOut([key], today, '기본값 사용', true)) actions.set(removed, '주석 처리');
+            for (const removed of document.commentOut([key], today, project.messages.files.commentReasonDefault(), true)) actions.set(removed, { kind: 'comment' });
           }
           return;
         }
@@ -562,7 +560,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
         if (keep || elsewhere) return;
         if (protectedKey && fields[key].generate) {
           const confirmedNewEnvironment = await prompts.confirm({
-            message: `${key} 새 암호화 키를 생성합니다. 기존 키를 이어 쓰지 않는 새 환경이 맞습니까?`,
+            message: project.messages.setup.confirmProtectedGeneration(key),
             default: false,
           });
           if (!confirmedNewEnvironment) {
@@ -574,21 +572,21 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
         if (suggested) value = suggested;
         else if (!required.has(key)) {
           if (repair) {
-            document.commentOut([key], today, '기본값 사용', true);
-            actions.set(key, '주석 처리');
+            document.commentOut([key], today, project.messages.files.commentReasonDefault(), true);
+            actions.set(key, { kind: 'comment' });
           }
           return;
         } else {
-          output(`${key} 값이 필요합니다.`);
+          output(project.messages.setup.requiredValue(key));
           continue;
         }
       }
       const issue = project.validate({ ...mergedValues(), [key]: value }).find((item) => item.key === key);
       if (issue) {
         if (protectedKey) {
-          throw new Error(`${key} 보호 키 입력값이 유효하지 않습니다. 기존 키를 확인하세요.`);
+          throw new Error(project.messages.setup.protectedInputInvalid(key));
         }
-        output(`${key}: ${issue.message ?? issue.type}. 다시 입력해 주세요.`);
+        output(project.messages.setup.retryInput(key, issue.message ?? issue.type));
         continue;
       }
       setAndRecord(key, value);

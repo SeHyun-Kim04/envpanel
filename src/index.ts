@@ -10,7 +10,9 @@ import { Project } from './project';
 import { setup } from './setup';
 import { formatTidyReport, runTidy } from './tidy';
 import type { TidyOptions } from './tidy';
-import type { EnvConfig, EnvOptions, SetupOptions } from './types';
+import type { EnvConfig, EnvLocale, EnvOptions, SetupOptions } from './types';
+import { isLocale, messagesFor } from './messages';
+import type { Messages } from './messages/types';
 
 export {
   envCheckPassed,
@@ -46,7 +48,7 @@ type ConfiguredEnvironment<TConfig> = TConfig extends {
   ? Extract<TEnvironment, string>
   : string;
 
-function parseArgs(command: Command, args: string[]) {
+function parseArgs(command: Command, args: string[], messages: Messages['cli']) {
   const options: EnvOptions & {
     clean?: boolean;
     warn?: boolean;
@@ -66,10 +68,10 @@ function parseArgs(command: Command, args: string[]) {
       if (flag === '--dry-run') options.dryRun = true;
       else if (flag === '--env' || flag === '--file') {
         const value = args[++index];
-        if (!value || value.startsWith('--')) throw new Error(`${flag} 뒤에 값이 필요합니다.`);
+        if (!value || value.startsWith('--')) throw new Error(messages.valueRequired(flag));
         if (flag === '--env') options.env = value;
         else files.push(value);
-      } else throw new Error(`알 수 없는 옵션입니다: ${flag}`);
+      } else throw new Error(messages.unknownOption(flag));
       continue;
     }
     if (command === 'example') {
@@ -77,10 +79,10 @@ function parseArgs(command: Command, args: string[]) {
       else if (flag === '--check') options.checkFile = true;
       else if (flag === '--env' || flag === '--file') {
         const value = args[++index];
-        if (!value || value.startsWith('--')) throw new Error(`${flag} 뒤에 값이 필요합니다.`);
+        if (!value || value.startsWith('--')) throw new Error(messages.valueRequired(flag));
         if (flag === '--env') options.env = value;
         else files.push(value);
-      } else throw new Error(`알 수 없는 옵션입니다: ${flag}`);
+      } else throw new Error(messages.unknownOption(flag));
       continue;
     }
     if (flag === '--guide') options.guide = true;
@@ -93,22 +95,22 @@ function parseArgs(command: Command, args: string[]) {
     else if (command === 'check' && flag === '--missing') options.missing = true;
     else if (flag === '--env' || flag === '--file') {
       const value = args[++index];
-      if (!value || value.startsWith('--')) throw new Error(`${flag} 뒤에 값이 필요합니다.`);
+      if (!value || value.startsWith('--')) throw new Error(messages.valueRequired(flag));
       if (flag === '--env') options.env = value;
       else files.push(value);
-    } else throw new Error(`알 수 없는 옵션입니다: ${flag}`);
+    } else throw new Error(messages.unknownOption(flag));
   }
   if (command === 'example' && files.length > 1) {
-    throw new Error('--file은 example에서 여러 번 지정할 수 없습니다.');
+    throw new Error(messages.exampleFileRepeated());
   }
   if (command === 'example' && options.write && options.checkFile) {
-    throw new Error('--write와 --check는 함께 쓸 수 없습니다.');
+    throw new Error(messages.exampleWriteAndCheck());
   }
   if (command === 'check' && options.missing && options.verbose) {
-    throw new Error('--missing과 --verbose는 함께 쓸 수 없습니다.');
+    throw new Error(messages.checkMissingAndVerbose());
   }
   if (files.length > 1 && (command === 'guide' || options.guide)) {
-    throw new Error('--file은 guide에서 여러 번 지정할 수 없습니다.');
+    throw new Error(messages.guideFileRepeated());
   }
   if (files.length === 1) options.file = files[0];
   if (files.length > 1) options.files = files;
@@ -118,6 +120,12 @@ function parseArgs(command: Command, args: string[]) {
 export function createEnvTool<const TConfig extends EnvConfig>(
   config: TConfig & EnvConfig<ConfiguredEnvironment<TConfig>>,
 ) {
+  const requestedLocale = (config as { locale?: unknown }).locale;
+  if (requestedLocale !== undefined && !isLocale(requestedLocale)) {
+    throw new Error(messagesFor('en').errors.unsupportedLocale(String(requestedLocale)));
+  }
+  const locale: EnvLocale = requestedLocale ?? 'ko';
+  const messages = messagesFor(locale);
   const guide = (options: { env?: string; key?: string } = {}) =>
     new Project(config, options.env).guide(options.key);
   const check = (options: EnvOptions = {}) => runCheck(new Project(config, options.env), options);
@@ -127,13 +135,13 @@ export function createEnvTool<const TConfig extends EnvConfig>(
 
   async function cli(command: string, args = process.argv.slice(2)): Promise<void> {
     if (!isCommand(command)) {
-      console.error(`알 수 없는 명령입니다: ${command}. ${COMMANDS.join(', ')} 중 하나를 쓰세요.`);
+      console.error(messages.cli.unknownCommand(command, COMMANDS.join(', ')));
       process.exitCode = 1;
       return;
     }
     let warn = false;
     try {
-      const options = parseArgs(command, args);
+      const options = parseArgs(command, args, messages.cli);
       warn = !!options.warn;
       if (command === 'tidy') {
         const result = tidy(options);
@@ -169,17 +177,17 @@ export function createEnvTool<const TConfig extends EnvConfig>(
         console.log(error.message);
         process.exitCode = 1;
       } else if (error instanceof Error && error.name === 'ExitPromptError') {
-        console.log('취소했습니다. 파일은 변경되지 않았습니다.');
+        console.log(messages.cli.cancelled());
       } else if (command === 'tidy') {
         const message = error instanceof Error ? error.message : String(error);
-        console.error(`환경 변수 정리 실패: ${message}`);
+        console.error(messages.cli.tidyFailed(message));
       } else if (command === 'example') {
         const message = error instanceof Error ? error.message : String(error);
-        console.error(`환경 변수 예시 파일 생성 실패: ${message}`);
+        console.error(messages.cli.exampleFailed(message));
       } else {
         const message = error instanceof Error ? error.message : String(error);
-        if (warn) console.warn(`환경 변수 점검 경고: ${message}`);
-        else console.error(`환경 변수 ${command === 'setup' ? '설정' : '점검'} 실패: ${message}`);
+        if (warn) console.warn(messages.cli.checkWarning(message));
+        else console.error(command === 'setup' ? messages.cli.setupFailed(message) : messages.cli.checkFailed(message));
       }
       process.exitCode = warn ? 0 : 1;
     }

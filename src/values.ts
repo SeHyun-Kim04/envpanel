@@ -1,4 +1,5 @@
-import type { EnvUnit, EnvValue } from './types';
+import type { EnvLocale, EnvUnit, EnvValue } from './types';
+import { messagesFor } from './messages';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -89,29 +90,31 @@ export function valueFromJoi(description: unknown): { value?: EnvValue; default?
 export function checkValue(
   value: EnvValue,
   raw: string,
+  locale: EnvLocale = 'ko',
 ): { type: string; message: string } | undefined {
   if (!raw.trim()) return undefined;
+  const messages = messagesFor(locale).values;
 
   if (value.type === 'boolean') {
     return ['true', 'false'].includes(raw)
       ? undefined
-      : { type: 'boolean', message: 'true 또는 false를 입력하세요.' };
+      : { type: 'boolean', message: messages.invalidBooleanInput() };
   }
   if (value.type === 'choice') {
     return value.options.includes(raw)
       ? undefined
       : {
           type: 'value.choice',
-          message: `${value.options.join(', ')} 중 하나를 입력하세요.`,
+          message: messages.invalidChoiceInput(value.options.join(', ')),
         };
   }
   if (value.type === 'number') {
     const number = Number(raw);
     if (!Number.isFinite(number)) {
-      return { type: 'number.base', message: '숫자만 입력할 수 있습니다' };
+      return { type: 'number.base', message: messages.invalidNumber() };
     }
     if (value.integer && !Number.isInteger(number)) {
-      return { type: 'number.integer', message: '정수로 입력해 주세요' };
+      return { type: 'number.integer', message: messages.invalidInteger() };
     }
     if (
       value.min !== undefined &&
@@ -120,60 +123,51 @@ export function checkValue(
     ) {
       return {
         type: 'number.range',
-        message: `${value.min}~${value.max} 사이여야 합니다`,
+        message: messages.outsideRange(value.min, value.max),
       };
     }
     if (value.min !== undefined && number < value.min) {
-      return { type: 'number.min', message: `${value.min} 이상이어야 합니다` };
+      return { type: 'number.min', message: messages.belowMinimum(value.min) };
     }
     if (value.max !== undefined && number > value.max) {
-      return { type: 'number.max', message: `${value.max} 이하여야 합니다` };
+      return { type: 'number.max', message: messages.aboveMaximum(value.max) };
     }
     return undefined;
   }
   if (value.type === 'duration' && !DURATION_PATTERN.test(raw)) {
     return {
       type: 'duration.format',
-      message: '숫자와 단위로 적어 주세요. 예: 15m, 7d',
+      message: messages.invalidDuration(),
     };
   }
   return undefined;
 }
 
-export function ruleText(value: EnvValue, unit?: EnvUnit): string | undefined {
+export function ruleText(value: EnvValue, unit?: EnvUnit, locale: EnvLocale = 'ko'): string | undefined {
+  const messages = messagesFor(locale).values;
   let rule: string | undefined;
-  if (value.type === 'boolean') rule = 'true 또는 false';
-  else if (value.type === 'choice') rule = `${value.options.join(', ')} 중 하나`;
+  if (value.type === 'boolean') rule = messages.booleanRule();
+  else if (value.type === 'choice') rule = messages.choiceRule(value.options.join(', '));
   else if (value.type === 'number') {
-    const kind = value.integer ? '정수' : '숫자';
+    const kind = value.integer ? messages.integerKind() : messages.numberKind();
     if (value.min !== undefined && value.max !== undefined) {
-      rule = `${value.min}~${value.max} 사이의 ${kind}`;
+      rule = messages.numberRangeRule(value.min, value.max, kind);
     } else if (value.min !== undefined) {
-      rule = `${value.min} 이상의 ${kind}`;
+      rule = messages.numberMinRule(value.min, kind);
     } else if (value.max !== undefined) {
-      rule = `${value.max} 이하의 ${kind}`;
+      rule = messages.numberMaxRule(value.max, kind);
     } else {
       rule = kind;
     }
-    if (unit) rule += ` (${unitLabel(unit)} 단위)`;
+    if (unit) rule += messages.numberUnitRule(unit);
   } else if (value.type === 'duration') {
-    rule = '숫자와 단위(s, m, h, d)로 적습니다. 예: 15m, 7d';
+    rule = messages.durationRule();
   }
   return rule;
 }
 
-export function unitLabel(unit: EnvUnit): string {
-  const labels: Record<EnvUnit, string> = {
-    ms: '밀리초',
-    s: '초',
-    min: '분',
-    h: '시간',
-    day: '일',
-    KB: 'KB',
-    MB: 'MB',
-    GB: 'GB',
-  };
-  return labels[unit];
+export function unitLabel(unit: EnvUnit, locale: EnvLocale = 'ko'): string {
+  return messagesFor(locale).values.unitLabel(unit);
 }
 
 export function switchStates(value: EnvValue): { on: string; off: string } | undefined {
@@ -216,21 +210,24 @@ function parseDuration(raw: string): DurationValue | undefined {
   return { milliseconds: amount * multiplier };
 }
 
-function timeParts(seconds: number): { text: string; units: string[] } | undefined {
+type TimeUnit = 'day' | 'hour' | 'minute' | 'second';
+
+function timeParts(seconds: number, locale: EnvLocale): { text: string; units: TimeUnit[] } | undefined {
   if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
-  const units: [number, string][] = [
-    [86_400, '일'],
-    [3_600, '시간'],
-    [60, '분'],
-    [1, '초'],
+  const units: [number, TimeUnit][] = [
+    [86_400, 'day'],
+    [3_600, 'hour'],
+    [60, 'minute'],
+    [1, 'second'],
   ];
   let remaining = seconds;
   const parts: string[] = [];
-  const labels: string[] = [];
+  const labels: TimeUnit[] = [];
+  const messages = messagesFor(locale).values;
   for (const [size, label] of units) {
     const count = size === 1 ? Number(remaining.toFixed(3)) : Math.floor(remaining / size);
     if (count > 0) {
-      parts.push(`${count}${label}`);
+      parts.push(messages.timePart(count, label));
       labels.push(label);
       remaining = Number((remaining - count * size).toFixed(3));
       if (parts.length === 2) break;
@@ -239,13 +236,13 @@ function timeParts(seconds: number): { text: string; units: string[] } | undefin
   return parts.length ? { text: parts.join(' '), units: labels } : undefined;
 }
 
-function durationNote(raw: string): string | undefined {
+function durationNote(raw: string, locale: EnvLocale): string | undefined {
   const duration = parseDuration(raw);
   if (!duration) return undefined;
-  return timeParts(duration.milliseconds / 1_000)?.text;
+  return timeParts(duration.milliseconds / 1_000, locale)?.text;
 }
 
-function numberNote(unit: EnvUnit | undefined, raw: string): string | undefined {
+function numberNote(unit: EnvUnit | undefined, raw: string, locale: EnvLocale): string | undefined {
   if (!unit || !raw.trim()) return undefined;
   const number = Number(raw);
   if (!Number.isFinite(number)) return undefined;
@@ -254,7 +251,7 @@ function numberNote(unit: EnvUnit | undefined, raw: string): string | undefined 
   if (unit === 'ms') {
     if (number < 1_000) return undefined;
     seconds = number / 1_000;
-    if (seconds < 60) return `${seconds}초`;
+    if (seconds < 60) return messagesFor(locale).values.timePart(seconds, 'second');
   } else if (unit === 's') {
     if (number < 60) return undefined;
     seconds = number;
@@ -268,12 +265,12 @@ function numberNote(unit: EnvUnit | undefined, raw: string): string | undefined 
     return undefined;
   }
 
-  const result = timeParts(seconds);
+  const result = timeParts(seconds, locale);
   if (!result) return undefined;
-  const sameUnit: Partial<Record<EnvUnit, string>> = {
-    min: '분',
-    h: '시간',
-    day: '일',
+  const sameUnit: Partial<Record<EnvUnit, TimeUnit>> = {
+    min: 'minute',
+    h: 'hour',
+    day: 'day',
   };
   if (result.units.length === 1 && result.units[0] === sameUnit[unit]) return undefined;
   return result.text;
@@ -283,8 +280,9 @@ export function valueNote(
   value: EnvValue,
   unit: EnvUnit | undefined,
   raw: string,
+  locale: EnvLocale = 'ko',
 ): string | undefined {
-  if (value.type === 'duration') return durationNote(raw);
-  if (value.type === 'number') return numberNote(unit, raw);
+  if (value.type === 'duration') return durationNote(raw, locale);
+  if (value.type === 'number') return numberNote(unit, raw, locale);
   return undefined;
 }

@@ -44,6 +44,7 @@ export async function runEditor(model: EditorModel, options: EditorRunOptions): 
   };
 
   const session = startTerminal({
+    locale: model.project.locale,
     stdin,
     stdout,
     signal: options.signal,

@@ -1,4 +1,5 @@
 export type Values = Readonly<Record<string, string>>;
+export type EnvLocale = 'ko' | 'en';
 
 export type EnvUnit = 'ms' | 's' | 'min' | 'h' | 'day' | 'KB' | 'MB' | 'GB';
 export type EnvValue =
@@ -67,6 +68,8 @@ export interface ValidationIssue {
 
 export interface EnvConfig<TEnvironment extends string = string> {
   fields: Record<string, EnvField<TEnvironment>>;
+  /** 화면 문구 언어. 생략하면 'ko'. */
+  locale?: EnvLocale;
   title?: string;
   groupHeaders?: Record<string, string>;
   environment?: { key: string; values: readonly TEnvironment[] };

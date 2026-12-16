@@ -1,17 +1,20 @@
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { EnvLocale } from './types';
+import { messagesFor } from './messages';
 
 export function writeEnvFile(
   target: string,
   contents: string,
   original: string | undefined,
+  locale: EnvLocale = 'ko',
 ): string | undefined {
   const directory = path.dirname(target);
   fs.mkdirSync(directory, { recursive: true });
   const prior = fs.lstatSync(target, { throwIfNoEntry: false });
   if (prior ? !prior.isFile() || fs.readFileSync(target, 'utf8') !== original : original !== undefined) {
-    throw new Error('입력하는 동안 대상 파일이 바뀌었습니다. 변경 사항을 덮어쓰지 않았습니다.');
+    throw new Error(messagesFor(locale).storage.changedDuringInput());
   }
 
   let backupFile: string | undefined;

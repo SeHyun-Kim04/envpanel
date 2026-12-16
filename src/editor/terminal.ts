@@ -1,4 +1,6 @@
 import { StringDecoder } from 'node:string_decoder';
+import type { EnvLocale } from '../types';
+import { messagesFor } from '../messages';
 
 export type KeyEvent =
   | { type: 'key'; key: string }
@@ -39,6 +41,7 @@ export type TerminalFrame = {
 };
 
 export interface TerminalOptions {
+  locale?: EnvLocale;
   stdin?: TerminalInput;
   stdout?: TerminalOutput;
   render: () => TerminalFrame;
@@ -241,7 +244,7 @@ export function tokenBytes(token: string): Buffer {
   if (token.startsWith('text:')) return Buffer.from(token.slice(5));
   if (token.startsWith('paste:'))
     return Buffer.from(`\u001b[200~${token.slice(6)}\u001b[201~`);
-  throw new Error(`알 수 없는 키 토큰입니다: ${token}`);
+  throw new Error(messagesFor('ko').setup.unknownKeyToken(token));
 }
 
 export function startTerminal(options: TerminalOptions): TerminalSession {
@@ -252,7 +255,7 @@ export function startTerminal(options: TerminalOptions): TerminalSession {
     return { done: Promise.resolve(), redraw: () => undefined, stop: () => undefined };
   }
   if (!stdin.isTTY || !stdout.isTTY || typeof stdin.setRawMode !== 'function')
-    throw new Error('터미널에서 실행해 주세요');
+    throw new Error(messagesFor(options.locale ?? 'ko').setup.terminalRequired());
 
   const wasRaw = stdin.isRaw ?? false;
   const decoder = new StringDecoder('utf8');

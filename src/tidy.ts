@@ -6,7 +6,8 @@ import { readEnvFiles, resolveEnvFiles } from './check';
 import { displayTarget, hasValue, Project } from './project';
 import { gitIgnoreWarnings } from './git';
 import { writeEnvFile } from './storage';
-import type { EnvOptions } from './types';
+import type { EnvLocale, EnvOptions } from './types';
+import { messagesFor } from './messages';
 
 export interface TidyOptions extends EnvOptions {
   /** true면 파일을 쓰지 않고 바뀔 내용만 돌려준다 */
@@ -14,6 +15,7 @@ export interface TidyOptions extends EnvOptions {
 }
 
 export interface TidyResult {
+  locale?: EnvLocale;
   env: string;
   /** 대상 파일의 표시 경로 */
   file: string;
@@ -39,15 +41,15 @@ export function runTidy(project: Project, options: TidyOptions = {}): TidyResult
   const file = displayTarget(root, target);
   const stat = fs.lstatSync(target, { throwIfNoEntry: false });
   if (stat && !stat.isFile()) {
-    throw new Error('일반 파일만 정리할 수 있습니다. 심볼릭 링크는 지원하지 않습니다.');
+    throw new Error(project.messages.tidy.notRegularFile());
   }
   if (path.basename(target) === '.env.example') {
-    throw new Error('예시 파일은 정리하지 않습니다. example 명령으로 다시 만드세요.');
+    throw new Error(project.messages.tidy.exampleFile());
   }
-  if (!stat) throw new Error(`정리할 파일이 없습니다: ${file}`);
+  if (!stat) throw new Error(project.messages.tidy.fileNotFound(file));
 
   const originalText = fs.readFileSync(target, 'utf8');
-  const document = parseEnvFile(originalText);
+  const document = parseEnvFile(originalText, project.locale);
   const readOnly = readEnvFiles({ ...resolved, paths: resolved.paths.slice(1) });
   const readOnlyValues = readOnly.values;
   const environment = project.config.environment;
@@ -59,7 +61,7 @@ export function runTidy(project: Project, options: TidyOptions = {}): TidyResult
   }
 
   const renamed = findRenameCandidates(project, document, readOnlyValues);
-  const renamedDocument = parseEnvFile(originalText);
+  const renamedDocument = parseEnvFile(originalText, project.locale);
   const today = new Date().toISOString().slice(0, 10);
   for (const { key, preferred } of renamed) {
     renameDocument(renamedDocument, key, preferred, today);
@@ -78,10 +80,10 @@ export function runTidy(project: Project, options: TidyOptions = {}): TidyResult
   let backupFile: string | undefined;
   let warnings: string[] = [];
   if (changed && !options.dryRun) {
-    const backup = writeEnvFile(target, contents, originalText);
+    const backup = writeEnvFile(target, contents, originalText, project.locale);
     written = true;
     if (backup) backupFile = displayTarget(root, backup);
-    warnings = gitIgnoreWarnings(root, [target, ...(backup ? [backup] : [])]);
+    warnings = gitIgnoreWarnings(root, [target, ...(backup ? [backup] : [])], project.locale);
   }
 
   const blankKeys = new Set(plan.blankKeys);
@@ -94,11 +96,12 @@ export function runTidy(project: Project, options: TidyOptions = {}): TidyResult
         ...(hasValue(fallback) ? { fallback } : {}),
       };
     });
-  const resultDocument = parseEnvFile(contents);
+  const resultDocument = parseEnvFile(contents, project.locale);
   const commentLinesRemoved = countRemovedComments(document, resultDocument, project);
   const unregisteredKeys = [...resultDocument.activeKeys()].filter((key) => !project.keys.includes(key));
 
   return {
+    locale: project.locale,
     env: project.env,
     file,
     changed,
@@ -114,28 +117,29 @@ export function runTidy(project: Project, options: TidyOptions = {}): TidyResult
 }
 
 export function formatTidyReport(result: TidyResult): string[] {
-  if (!result.changed) return [`정리할 내용이 없습니다: ${result.file}`];
+  const messages = messagesFor(result.locale ?? 'ko').tidy;
+  if (!result.changed) return [messages.unchanged(result.file)];
 
   const lines = [result.written
-    ? `정리 완료: ${result.file}`
-    : `정리 미리 보기: ${result.file} (저장하지 않음)`];
+    ? messages.complete(result.file)
+    : messages.preview(result.file)];
   for (const { key, preferred } of result.renamed) {
-    lines.push(`  이름 변경 — ${key} 대신 ${preferred}`);
+    lines.push(messages.renamed(key, preferred));
   }
   for (const { key, fallback } of result.blankRemoved) {
-    lines.push(`  빈 값 제거 — ${key}${fallback ? ` (기본값 ${fallback} 사용)` : ''}`);
+    lines.push(messages.blankRemoved(key, fallback));
   }
   if (result.retiredRemoved.length) {
-    lines.push(`  폐기된 키 제거 — ${result.retiredRemoved.join(', ')}`);
+    lines.push(messages.retiredRemoved(result.retiredRemoved.join(', ')));
   }
   if (result.commentLinesRemoved > 0) {
-    lines.push(`  주석 제거 — ${result.commentLinesRemoved}줄`);
+    lines.push(messages.commentsRemoved(result.commentLinesRemoved));
   }
   if (result.unregisteredKeys.length) {
-    lines.push(`  등록하지 않은 키 — ${result.unregisteredKeys.join(', ')} (맨 아래로 이동)`);
+    lines.push(messages.unregisteredKeys(result.unregisteredKeys.join(', ')));
   }
-  if (lines.length === 1) lines.push('  그룹 순서로 정렬');
-  if (result.backupFile) lines.push(`원본 백업: ${result.backupFile}`);
+  if (lines.length === 1) lines.push(messages.sortedByGroup());
+  if (result.backupFile) lines.push(messages.backup(result.backupFile));
   lines.push(...result.warnings);
   return lines;
 }
@@ -146,7 +150,7 @@ function countRemovedComments(
   project: Project,
 ): number {
   const oldHeaders = new Set([
-    '# [기타] 사용자 설정',
+    LEGACY_DEFAULT_GROUP_HEADER,
     ...project.groups.flatMap((group) => [
       `# [${group.name}]`,
       ...(group.sectionComment?.split(/\r\n|\r|\n/) ?? []),
@@ -160,6 +164,10 @@ function countRemovedComments(
   }).length;
 }
 
+// 이전 버전에서 기록한 머리말을 정리 입력으로 인식한다.
+const LEGACY_DEFAULT_GROUP_HEADER = '# [기타] 사용자 설정';
+
 function normalizeLine(line: string): string {
   return line.replace(/(?:\r\n|\r|\n)$/, '').trim();
 }
+

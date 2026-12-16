@@ -2,7 +2,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as dotenv from 'dotenv';
 import { displayTarget, hasValue, Project } from './project';
-import type { EnvOptions, Values } from './types';
+import type { EnvLocale, EnvOptions, Values } from './types';
+import { messagesFor } from './messages';
 
 export interface ResolvedEnvFiles {
   root: string;
@@ -29,10 +30,10 @@ function candidatesFrom(project: Project, options: EnvOptions): {
   directoryIsProblem: boolean;
 } {
   if (options.file !== undefined && options.files !== undefined) {
-    throw new Error('file과 files는 함께 지정할 수 없습니다.');
+    throw new Error(project.messages.check.fileAndFiles());
   }
   if (options.files !== undefined) {
-    if (!options.files.length) throw new Error('files는 빈 배열일 수 없습니다.');
+    if (!options.files.length) throw new Error(project.messages.check.filesEmpty());
     return { candidates: options.files, missingIsProblem: true, directoryIsProblem: true };
   }
   if (options.file !== undefined) {
@@ -42,7 +43,7 @@ function candidatesFrom(project: Project, options: EnvOptions): {
     const candidates = typeof project.config.defaultFiles === 'function'
       ? project.config.defaultFiles(project.env)
       : project.config.defaultFiles;
-    if (!candidates.length) throw new Error('defaultFiles는 빈 목록일 수 없습니다.');
+    if (!candidates.length) throw new Error(project.messages.check.defaultFilesEmpty());
     return { candidates, missingIsProblem: false, directoryIsProblem: true };
   }
   return { candidates: ['.env'], missingIsProblem: false, directoryIsProblem: false };
@@ -96,7 +97,7 @@ export function readEnvFiles(resolved: ResolvedEnvFiles): EnvFileReadResult {
   return { values, files, activeKeys: [...activeKeys], fileProblems };
 }
 
-export type EnvCheckResult = ReturnType<typeof runCheck>;
+export type EnvCheckResult = Omit<ReturnType<typeof runCheck>, 'locale'> & { locale?: EnvLocale };
 
 export function runCheck(
   project: Project,
@@ -126,7 +127,7 @@ export function runCheck(
   const validationIssues = project.validate(values);
   const warnings = project
     .recommendations(values)
-    .map((item) => `${item.purpose} 설정 누락: ${item.keys.join(', ')}`);
+    .map((item) => project.messages.check.recommendationMissing(item.purpose, item.keys.join(', ')));
   warnings.push(...(config.warnings?.(project.effectiveValues(values)) ?? []));
   const missingCodeKeyGroups = project.groups
     .map((group) => {
@@ -151,6 +152,7 @@ export function runCheck(
   const classified = new Set([...retiredKeys, ...libraryKeys]);
 
   return {
+    locale: project.locale,
     env,
     file: displayTarget(resolvedFiles.root, resolvedFiles.paths[0] ?? path.resolve(resolvedFiles.root, '.env')),
     files: input.files,
@@ -179,67 +181,59 @@ export function missingCheckPassed(result: EnvCheckResult): boolean {
   return result.fileExists && !result.fileProblems.length && !result.missingRequiredKeys.length;
 }
 
-function fileProblemReason(reason: EnvFileProblem['reason']): string {
-  return reason === 'missing'
-    ? '없습니다'
-    : reason === 'directory'
-      ? '디렉터리입니다'
-      : '일반 파일이 아닙니다';
-}
-
 export function formatMissingReport(result: EnvCheckResult): string[] {
+  const messages = messagesFor(result.locale ?? 'ko').check;
   const lines = result.fileProblems.map(
-    (problem) => `파일 문제 — ${problem.file} (${fileProblemReason(problem.reason)})`,
+    (problem) => messages.fileProblem(problem.file, problem.reason),
   );
-  if (!result.fileExists) lines.push('파일이 없습니다. 대화형 설정으로 생성하세요.');
+  if (!result.fileExists) lines.push(messages.fileNotFound());
   lines.push(result.missingRequiredKeys.length
-    ? `필수 항목 누락 ${result.missingRequiredKeys.length}개 — ${result.missingRequiredKeys.join(', ')}`
-    : '필수 항목 누락 없음');
+    ? messages.missingRequired(result.missingRequiredKeys.length, result.missingRequiredKeys.join(', '))
+    : messages.noMissingRequired());
   return lines;
 }
 
 export function formatCheckReport(result: EnvCheckResult, verbose = false): string[] {
+  const messages = messagesFor(result.locale ?? 'ko').check;
   const switches = result.switches.map(
-    (item) => `${item.name} ${item.enabled ? '켜짐' : '꺼짐'} (${item.key})`,
+    (item) => messages.switchState(item.name, item.enabled, item.key),
   );
   const shownFiles = result.files.length ? result.files.join(', ') : result.file;
-  const lines = [
-    `파일 ${shownFiles}${result.env ? `, 환경 ${result.env}` : ''}${switches.map((item) => `, ${item}`).join('')}`,
-  ];
+  const lines = [messages.header(shownFiles, result.env, switches)];
   for (const problem of result.fileProblems) {
-    lines.push(`파일 문제 — ${problem.file} (${fileProblemReason(problem.reason)})`);
+    lines.push(messages.fileProblem(problem.file, problem.reason));
   }
-  if (!result.fileExists) lines.push('파일이 없습니다. 대화형 설정으로 생성하세요.');
-  if (envCheckPassed(result)) lines.push('필수 항목과 형식 검사 통과');
-  if (result.missingHelp.length) lines.push(`필수 항목 누락 ${result.missingHelp.length}개`);
+  if (!result.fileExists) lines.push(messages.fileNotFound());
+  if (envCheckPassed(result)) lines.push(messages.passed());
+  if (result.missingHelp.length) lines.push(messages.missingRequiredCount(result.missingHelp.length));
   for (const { key, label, help } of result.missingHelp) {
     lines.push(`  [${label}] ${key}`);
     lines.push(...help.map((line) => '    ' + line));
   }
   for (const issue of result.validationIssues) {
     if (!result.missingRequiredKeys.includes(issue.key))
-      lines.push(`형식 오류 — ${issue.key} (${issue.message ?? issue.type})`);
+      lines.push(messages.formatError(issue.key, issue.message ?? issue.type));
   }
-  for (const warning of result.warnings) lines.push(`주의 — ${warning}`);
+  for (const warning of result.warnings) lines.push(messages.warning(warning));
   for (const feature of result.features.filter((item) => item.state === 'partial')) {
-    lines.push(`기능 일부만 설정됨 — ${feature.name}: ${feature.missing.join(', ')}`);
+    lines.push(messages.partialFeature(feature.name, feature.missing.join(', ')));
   }
   const disabledFeatures = result.features.filter((item) => item.state === 'off').map((item) => item.name);
-  if (disabledFeatures.length) lines.push(`꺼진 기능 — ${disabledFeatures.join(', ')}`);
+  if (disabledFeatures.length) lines.push(messages.disabledFeatures(disabledFeatures.join(', ')));
   for (const { key, preferred } of result.legacyKeys) {
-    lines.push(`옛 이름 — ${key} 대신 ${preferred} 권장`);
+    lines.push(messages.legacyKey(key, preferred));
   }
-  if (result.retiredKeys.length) lines.push(`폐기된 키 — ${result.retiredKeys.join(', ')}`);
-  if (result.unusedKeys.length) lines.push(`앱에서 읽지 않는 키 — ${result.unusedKeys.join(', ')}`);
-  if (result.libraryKeys.length) lines.push(`라이브러리가 읽는 키 — ${result.libraryKeys.join(', ')}`);
+  if (result.retiredKeys.length) lines.push(messages.retiredKeys(result.retiredKeys.join(', ')));
+  if (result.unusedKeys.length) lines.push(messages.unusedKeys(result.unusedKeys.join(', ')));
+  if (result.libraryKeys.length) lines.push(messages.libraryKeys(result.libraryKeys.join(', ')));
   if (verbose) {
-    lines.push(`미설정 항목 ${result.missingCodeKeys.length}개`);
+    lines.push(messages.missingCodeCount(result.missingCodeKeys.length));
     for (const group of result.missingCodeKeyGroups) {
-      lines.push(`  [${group.name}]`);
-      if (group.required.length) lines.push(`    필수: ${group.required.join(', ')}`);
-      if (group.optional.length) lines.push(`    생략 가능: ${group.optional.join(', ')}`);
+      lines.push(messages.groupTitle(group.name));
+      if (group.required.length) lines.push(messages.groupRequired(group.required.join(', ')));
+      if (group.optional.length) lines.push(messages.groupOptional(group.optional.join(', ')));
       if (group.optionalWithDefaults.length)
-        lines.push(`    기본값 사용: ${group.optionalWithDefaults.join(', ')}`);
+        lines.push(messages.groupDefaults(group.optionalWithDefaults.join(', ')));
     }
   }
   return lines;

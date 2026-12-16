@@ -2,8 +2,10 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { displayTarget } from './project';
+import type { EnvLocale } from './types';
+import { messagesFor } from './messages';
 
-export function gitIgnoreWarnings(root: string, files: readonly string[]): string[] {
+export function gitIgnoreWarnings(root: string, files: readonly string[], locale: EnvLocale = 'ko'): string[] {
   const warnings: string[] = [];
   for (const file of files) {
     try {
@@ -24,9 +26,7 @@ export function gitIgnoreWarnings(root: string, files: readonly string[]): strin
         );
       } catch (error) {
         if ((error as NodeJS.ErrnoException & { status?: number }).status === 1) {
-          warnings.push(
-            `git에서 무시되지 않는 파일입니다. 커밋하지 않도록 주의하세요: ${displayTarget(root, file)}`,
-          );
+          warnings.push(messagesFor(locale).git.notIgnored(displayTarget(root, file)));
         }
       }
     } catch {

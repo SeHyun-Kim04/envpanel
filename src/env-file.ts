@@ -1,5 +1,6 @@
 import * as dotenv from 'dotenv';
-import type { EnvKeyGroup } from './types';
+import type { EnvKeyGroup, EnvLocale } from './types';
+import { messagesFor } from './messages';
 
 export type EnvLineKind = 'blank' | 'comment' | 'active' | 'commented' | 'other';
 
@@ -26,9 +27,9 @@ export interface EnvLine {
 }
 
 export class EnvFile {
-	private constructor(private text: string, readonly lines: EnvLine[]) {}
+	private constructor(private text: string, readonly lines: EnvLine[], readonly locale: EnvLocale) {}
 
-	static parse(text: string): EnvFile {
+	static parse(text: string, locale: EnvLocale = 'ko'): EnvFile {
 		const lines: EnvLine[] = [];
 		const chunks = splitLines(text);
 		for (let index = 0; index < chunks.length; index++) {
@@ -42,7 +43,7 @@ export class EnvFile {
 				lines.push({ ...classified, raw: combined });
 			} else lines.push(classified);
 		}
-		return new EnvFile(text, lines);
+		return new EnvFile(text, lines, locale);
 	}
 
 	toString(): string {
@@ -54,9 +55,9 @@ export class EnvFile {
 		const values = dotenv.parse(this.text);
 		const rows = new Map<string, string>();
 		for (const line of this.lines) {
-			if (line.kind === 'other') throw new Error(`${line.line}행을 해석할 수 없어 정리를 중단합니다.`);
+			if (line.kind === 'other') throw new Error(messagesFor(this.locale).files.unreadableLine(line.line));
 			if (line.kind === 'active' && line.key) {
-				if (rows.has(line.key)) throw new Error(`${line.key} 항목이 중복되어 정리를 중단합니다.`);
+				if (rows.has(line.key)) throw new Error(messagesFor(this.locale).files.duplicateLineKey(line.key));
 				rows.set(line.key, stripLineEnding(line.raw));
 			}
 		}
@@ -72,11 +73,11 @@ export class EnvFile {
 			blocks.push([...sectionHeaderLines(sectionTitle(group)), ...keys.map((key) => rows.get(key))].join(eol));
 			for (const key of keys) rows.delete(key);
 		}
-		if (rows.size) blocks.push([...sectionHeaderLines('등록하지 않은 키'), ...rows.values()].join(eol));
+		if (rows.size) blocks.push([...sectionHeaderLines(messagesFor(this.locale).files.unregisteredKeys()), ...rows.values()].join(eol));
 		const text = blocks.join(eol + eol) + eol;
 		const next = dotenv.parse(text);
 		if (Object.keys(values).length !== Object.keys(next).length || Object.keys(values).some((key) => values[key] !== next[key])) {
-			throw new Error('정리 후 설정값이 달라져 저장을 중단합니다.');
+			throw new Error(messagesFor(this.locale).files.valuesChangedDuringCleanup());
 		}
 		return text;
 	}
@@ -106,7 +107,7 @@ export class EnvFile {
 	}
 
 	setValue(key: string, value: string): void {
-		const formatted = formatValue(value);
+		const formatted = formatValue(value, this.locale);
 		const active = this.lineRanges().reverse().find(({ line }) => line.kind === 'active' && line.key === key);
 		if (active) {
 			const content = stripLineEnding(active.line.raw);
@@ -140,7 +141,7 @@ export class EnvFile {
 	}
 
 	rename(oldKey: string, newKey: string): boolean {
-		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(newKey)) throw new Error('잘못된 env 키 이름입니다.');
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(newKey)) throw new Error(messagesFor(this.locale).files.invalidKey());
 		const active = this.lineRanges().find(({ line }) => line.kind === 'active' && line.key === oldKey);
 		if (!active) return false;
 		const content = stripLineEnding(active.line.raw);
@@ -149,7 +150,12 @@ export class EnvFile {
 		return true;
 	}
 
-	commentOut(keys: Iterable<string>, date: string, reason = '코드에서 읽지 않는 키', redactValues = false): string[] {
+	commentOut(
+		keys: Iterable<string>,
+		date: string,
+		reason = messagesFor(this.locale).files.commentReasonUnused(),
+		redactValues = false,
+	): string[] {
 		const requested = new Set(keys);
 		const selected = this.lineRanges().filter(({ line }) => line.kind === 'active' && line.key && requested.has(line.key));
 		if (!selected.length) return [];
@@ -194,7 +200,7 @@ export class EnvFile {
 		const blankLine = this.text.length > 0 && !/(?:\r?\n){2}$/.test(this.text) ? '\n' : '';
 		this.text = `${this.text}${separator}${blankLine}${block}`;
 		if (!this.text.endsWith('\n') && !this.text.endsWith('\r')) this.text += '\n';
-		const reparsed = EnvFile.parse(this.text);
+		const reparsed = EnvFile.parse(this.text, this.locale);
 		this.lines.splice(0, this.lines.length, ...reparsed.lines);
 	}
 
@@ -213,7 +219,7 @@ export class EnvFile {
 	}
 
 	private refreshLines(): void {
-		const reparsed = EnvFile.parse(this.text);
+		const reparsed = EnvFile.parse(this.text, this.locale);
 		this.lines.splice(0, this.lines.length, ...reparsed.lines);
 	}
 
@@ -226,11 +232,11 @@ function escapeRegExp(value: string): string {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function parseEnvFile(text: string): EnvFile {
-	return EnvFile.parse(text);
+export function parseEnvFile(text: string, locale: EnvLocale = 'ko'): EnvFile {
+	return EnvFile.parse(text, locale);
 }
 
-export function formatValue(value: string): string {
+export function formatValue(value: string, locale: EnvLocale = 'ko'): string {
 	const candidates: string[] = [];
 	if (/^[A-Za-z0-9_\-.,:/@+=%]*$/.test(value)) candidates.push(value);
 	if (!value.includes("'") && !/[\r\n]/.test(value)) candidates.push(`'${value}'`);
@@ -242,7 +248,7 @@ export function formatValue(value: string): string {
 	for (const candidate of candidates) {
 		if (dotenv.parse(`K=${candidate}`).K === value) return candidate;
 	}
-	throw new Error('지원하지 않는 값 형식');
+	throw new Error(messagesFor(locale).files.unsupportedValueFormat());
 }
 
 function stripLineEnding(value: string): string {

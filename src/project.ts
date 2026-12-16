@@ -1,9 +1,23 @@
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
-import type { EnvConfig, EnvKeyGroup, EnvUnit, EnvValue, Values } from './types';
+import type { EnvConfig, EnvKeyGroup, EnvLocale, EnvUnit, EnvValue, Values } from './types';
 import { checkValue, ruleText } from './values';
+import { isLocale, messagesFor } from './messages';
+import type { Messages } from './messages/types';
 
 const SECRET_KEY = /(SECRET|PASSWORD|TOKEN|PRIVATE_KEY|API_KEY|INVOKE_URL|_KEY$|_KEY_)/;
+
+export type RequirementCode =
+  | 'environment'
+  | 'required'
+  | 'conditional'
+  | 'environment-required'
+  | 'optional-required-environments'
+  | 'optional-feature'
+  | 'optional-purpose'
+  | 'recommended-environments'
+  | 'optional-recommended-environments'
+  | 'optional';
 
 export function randomSecret(): string {
   return randomBytes(32).toString('base64url');
@@ -22,6 +36,8 @@ export function displayTarget(root: string, target: string): string {
 
 /** 설정, 점검, 안내가 같은 필수 조건과 공개 가능한 기본값을 사용한다. */
 export class Project {
+  readonly locale: EnvLocale;
+  readonly messages: Messages;
   readonly groups: EnvKeyGroup[];
   readonly keys: string[];
   readonly toggles: string[];
@@ -32,28 +48,34 @@ export class Project {
     readonly config: EnvConfig,
     env?: string,
   ) {
+    const requestedLocale = (config as EnvConfig & { locale?: unknown }).locale;
+    if (requestedLocale !== undefined && !isLocale(requestedLocale)) {
+      throw new Error(messagesFor('en').errors.unsupportedLocale(String(requestedLocale)));
+    }
+    this.locale = requestedLocale ?? 'ko';
+    this.messages = messagesFor(this.locale);
     const { fields, environment, recommendations = [] } = config;
     this.env = env ?? environment?.values[0] ?? '';
     this.keys = Object.keys(fields);
     this.toggles = this.keys.filter((key) => fields[key].toggle);
     if (environment) {
       if (!this.keys.includes(environment.key) || !environment.values.length) {
-        throw new Error('환경 키와 지원하는 환경을 지정하세요.');
+        throw new Error(this.messages.config.environmentRequired());
       }
       if (!environment.values.includes(this.env))
-        throw new Error(`지원하지 않는 --env 값입니다: ${this.env}`);
+        throw new Error(this.messages.config.unsupportedEnvironment(this.env));
     }
 
     const groups = new Map<string, EnvKeyGroup>();
     const renamed = new Map<string, string>();
     for (const [key, field] of Object.entries(fields)) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`잘못된 env 키 이름: ${key}`);
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(this.messages.config.invalidKey(key));
       for (const alternative of field.alternatives ?? []) {
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(alternative)) {
-          throw new Error(`잘못된 대체 env 키 이름: ${alternative}`);
+          throw new Error(this.messages.config.invalidAlternativeKey(alternative));
         }
-        if (alternative === key) throw new Error(`${key}의 대체 키는 자기 자신일 수 없습니다.`);
-        if (!this.keys.includes(alternative)) throw new Error(`${key}의 대체 키가 fields에 없습니다: ${alternative}`);
+        if (alternative === key) throw new Error(this.messages.config.selfAlternative(key));
+        if (!this.keys.includes(alternative)) throw new Error(this.messages.config.alternativeNotField(key, alternative));
       }
       const oldNames = field.renamedFrom === undefined
         ? []
@@ -63,18 +85,18 @@ export class Project {
       this.renamedFromByKey.set(key, oldNames);
       for (const oldKey of oldNames) {
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(oldKey)) {
-          throw new Error(`잘못된 옛 env 키 이름: ${oldKey}`);
+          throw new Error(this.messages.config.invalidOldKey(oldKey));
         }
-        if (oldKey === key) throw new Error(`${key}의 옛 이름은 자기 자신일 수 없습니다.`);
-        if (this.keys.includes(oldKey)) throw new Error(`옛 이름은 fields에 있는 이름을 쓸 수 없습니다: ${oldKey}`);
+        if (oldKey === key) throw new Error(this.messages.config.selfOldName(key));
+        if (this.keys.includes(oldKey)) throw new Error(this.messages.config.oldNameIsField(oldKey));
         if (renamed.has(oldKey) && renamed.get(oldKey) !== key) {
-          throw new Error(`옛 이름을 두 번 지정할 수 없습니다: ${oldKey}`);
+          throw new Error(this.messages.config.duplicateOldName(oldKey));
         }
         renamed.set(oldKey, key);
       }
       if (typeof field.required === 'object') {
         if ('when' in field.required && !this.toggles.includes(field.required.when)) {
-          throw new Error(`${key}의 필수 조건에 지정한 스위치가 없습니다: ${field.required.when}`);
+          throw new Error(this.messages.config.requiredSwitchMissing(key, field.required.when));
         }
         if ('env' in field.required) {
           const environments =
@@ -84,38 +106,38 @@ export class Project {
             !environments.length ||
             environments.some((value) => !environment.values.includes(value))
           ) {
-            throw new Error(`${key}의 필수 조건에 지정한 환경이 없습니다.`);
+            throw new Error(this.messages.config.requiredEnvironmentMissing(key));
           }
         }
       }
-      const name = field.group ?? '기타';
+      const name = field.group ?? this.messages.config.defaultGroup();
       if (!groups.has(name))
         groups.set(name, { name, keys: [], sectionComment: config.groupHeaders?.[name] });
       groups.get(name)!.keys.push(key);
     }
     for (const recommendation of recommendations) {
       if (recommendation.keys.some((key) => !this.keys.includes(key))) {
-        throw new Error('추가 설정에 지정한 스위치 또는 키가 없습니다.');
+        throw new Error(this.messages.config.recommendationKeysMissing());
       }
       if (recommendation.when !== undefined) {
         if (!this.toggles.includes(recommendation.when)) {
-          throw new Error('추가 설정에 지정한 스위치 또는 키가 없습니다.');
+          throw new Error(this.messages.config.recommendationKeysMissing());
         }
       } else if (recommendation.env !== undefined) {
         const environments = typeof recommendation.env === 'string'
           ? [recommendation.env]
           : recommendation.env;
         if (!environment || !environments.length || environments.some((value) => !environment.values.includes(value))) {
-          throw new Error('환경 권장에 지정한 환경 또는 키가 없습니다.');
+          throw new Error(this.messages.config.environmentRecommendationMissing());
         }
       }
     }
     const featureNames = new Set<string>();
     for (const feature of config.features ?? []) {
-      if (featureNames.has(feature.name)) throw new Error(`기능 묶음 이름이 겹칩니다: ${feature.name}`);
+      if (featureNames.has(feature.name)) throw new Error(this.messages.config.duplicateFeatureName(feature.name));
       featureNames.add(feature.name);
       if (!feature.name.trim() || !feature.keys.length || feature.keys.some((key) => !this.keys.includes(key))) {
-        throw new Error('기능 묶음에 지정한 이름 또는 키가 없습니다.');
+        throw new Error(this.messages.config.featureNameOrKeysMissing());
       }
     }
     this.groups = [...groups.values()];
@@ -147,7 +169,7 @@ export class Project {
   }
 
   rule(key: string): string | undefined {
-    return ruleText(this.valueOf(key), this.unitOf(key));
+    return ruleText(this.valueOf(key), this.unitOf(key), this.locale);
   }
 
   storedValue(key: string, values: Values): string | undefined {
@@ -252,12 +274,12 @@ export class Project {
       const raw = values[key];
       if (this.toggles.includes(key)) {
         if (raw !== undefined && !['true', 'false'].includes(raw)) {
-          templateIssues.push({ key, type: 'boolean', message: 'true 또는 false를 입력하세요.' });
+          templateIssues.push({ key, type: 'boolean', message: this.messages.values.invalidBooleanInput() });
         }
         continue;
       }
       if (raw === undefined || !raw.trim()) continue;
-      const issue = checkValue(this.valueOf(key), raw);
+      const issue = checkValue(this.valueOf(key), raw, this.locale);
       if (issue) templateIssues.push({ key, ...issue });
     }
     const templateByKey = new Map<string, (typeof templateIssues)[number]>();
@@ -274,28 +296,63 @@ export class Project {
     ];
   }
 
-  label(key: string, values: Values = {}): string {
+  requirementCode(key: string, values: Values = {}): RequirementCode {
     const { required } = this.config.fields[key];
-    if (key === this.config.environment?.key) return '실행 환경';
-    if (required === true) return '필수';
+    if (key === this.config.environment?.key) return 'environment';
+    if (required === true) return 'required';
     if (typeof required === 'object') {
-      if ('when' in required) return `${required.when}=true일 때 필수`;
-      if (this.required(key, values)) return `${this.env}에서 필수`;
-      const environments = typeof required.env === 'string' ? [required.env] : required.env;
-      return `생략 가능 (${environments.join(', ')}에서는 필수)`;
+      if ('when' in required) return 'conditional';
+      if (this.required(key, values)) return 'environment-required';
+      return 'optional-required-environments';
     }
     const feature = this.config.features?.find((item) => item.keys.includes(key));
-    if (feature) return `생략 가능 (${feature.name} 기능에 함께 필요)`;
+    if (feature) return 'optional-feature';
     const recommendation = this.config.recommendations?.find((item) => item.keys.includes(key));
-    if (recommendation?.when !== undefined) return `생략 가능 (${recommendation.purpose} 시 필요)`;
+    if (recommendation?.when !== undefined) return 'optional-purpose';
     if (recommendation?.env !== undefined) {
       const environments = typeof recommendation.env === 'string'
         ? [recommendation.env]
         : recommendation.env;
-      const label = `${environments.join(', ')}에서 권장`;
-      return environments.includes(this.env) ? label : `생략 가능 (${label})`;
+      return environments.includes(this.env) ? 'recommended-environments' : 'optional-recommended-environments';
     }
-    return '생략 가능';
+    return 'optional';
+  }
+
+  label(key: string, values: Values = {}): string {
+    const { required } = this.config.fields[key];
+    switch (this.requirementCode(key, values)) {
+      case 'environment': return this.messages.config.environmentLabel();
+      case 'required': return this.messages.config.requiredLabel();
+      case 'conditional':
+        return this.messages.config.requiredWhen((required as { when: string }).when);
+      case 'environment-required': return this.messages.config.requiredInEnvironment(this.env);
+      case 'optional-required-environments': {
+        const environments = typeof (required as { env: string | readonly string[] }).env === 'string'
+          ? [(required as { env: string }).env]
+          : (required as { env: readonly string[] }).env;
+        return this.messages.config.optionalRequiredInEnvironments(environments.join(', '));
+      }
+      case 'optional-feature': {
+        const feature = this.config.features?.find((item) => item.keys.includes(key))!;
+        return this.messages.config.optionalWithFeature(feature.name);
+      }
+      case 'optional-purpose': {
+        const recommendation = this.config.recommendations?.find((item) => item.keys.includes(key))!;
+        return this.messages.config.optionalForPurpose(recommendation.purpose);
+      }
+      case 'recommended-environments':
+      case 'optional-recommended-environments': {
+        const recommendation = this.config.recommendations?.find((item) => item.keys.includes(key))!;
+        const environments = typeof recommendation.env === 'string'
+          ? [recommendation.env]
+          : recommendation.env!;
+        const label = this.messages.config.recommendedInEnvironments(environments.join(', '));
+        return this.requirementCode(key, values) === 'recommended-environments'
+          ? label
+          : this.messages.config.optionalLabel(label);
+      }
+      case 'optional': return this.messages.config.optionalLabel();
+    }
   }
 
   help(key: string): string[] {
@@ -303,36 +360,36 @@ export class Project {
     const oldNames = this.oldNames(key);
     return [
       ...(description ? [description] : []),
-      ...(source ? [`준비 방법: ${source}`] : []),
+      ...(source ? [this.messages.config.howToGet(source)] : []),
       ...(docsUrl ? [docsUrl] : []),
       ...(alternatives?.length
-        ? [`대체 키: ${alternatives.join(', ')}. 이 중 하나에 값이 있으면 비워 둘 수 있습니다.`]
+        ? [this.messages.config.alternativeKeys(alternatives.join(', '))]
         : []),
       ...(oldNames.length
-        ? [`옛 이름: ${oldNames.join(', ')}. 옛 이름에 값이 있어도 채워진 것으로 보지만 새 이름을 권장합니다.`]
+        ? [this.messages.config.oldNames(oldNames.join(', '))]
         : []),
       ...(generate
         ? [
             protect
-              ? '기존 키 입력이 기본입니다. 비어 있을 때 새 환경임을 확인해야 새 키를 생성합니다.'
-              : '필수값이 비어 있으면 자동 생성합니다. 기존 값은 유지합니다.',
+              ? this.messages.config.generateProtected()
+              : this.messages.config.generateValue(),
           ]
         : []),
       ...(protect && !generate
-        ? ['기존 키를 보호하며 교체하지 않습니다. 비어 있으면 기존 키 입력이 기본입니다.']
+        ? [this.messages.config.protectValue()]
         : []),
     ];
   }
 
   guide(onlyKey?: string): string[] {
-    if (onlyKey && !this.keys.includes(onlyKey)) throw new Error(`등록되지 않은 환경 변수입니다: ${onlyKey}`);
-    const lines = [`환경 변수 안내${this.env ? ` (${this.env})` : ''}. .env를 읽거나 변경하지 않습니다.`];
+    if (onlyKey && !this.keys.includes(onlyKey)) throw new Error(this.messages.guide.unknownEnvironmentKey(onlyKey));
+    const lines = [this.messages.guide.title(this.env)];
     for (const group of this.groups) {
       if (onlyKey && !group.keys.includes(onlyKey)) continue;
       lines.push('', group.sectionComment?.replace(/^#\s*/, '') ?? `[${group.name}]`);
       for (const key of onlyKey ? [onlyKey] : group.keys) {
         const value = this.suggestion(key);
-        const fallback = this.required(key, {}) ? '추천' : '기본값';
+        const fallback = this.required(key, {}) ? this.messages.guide.suggestedLabel() : this.messages.guide.defaultLabel();
         lines.push(`  [${this.label(key)}] ${key}${value ? ` (${fallback} ${value})` : ''}`);
         const rule = this.rule(key);
         if (rule) lines.push(`    ${rule}`);
