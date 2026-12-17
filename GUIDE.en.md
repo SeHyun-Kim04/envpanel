@@ -179,7 +179,7 @@ It reads `boolean`, string choices fixed with `valid()`, number integer, minimum
 
 ### Full-screen editor
 
-The editor shows feature switches, keys in the current group, and help on one screen. Required fields, errors, and the number of changes appear at the top. Values stay in memory until saved. Secret values are masked on screen and while editing; editing starts with an empty input. Pressing Enter with it empty keeps the existing value. An existing protected key cannot be changed. The editor does not use a mouse, and terminal text selection and copying continue to work. When multiple files are read, the title shows the number of read-only files. Values from another file show `Other file`; values filled through an old name or alternative show `Old name` or `Alternate`. Values from another file show only the state of switches and choice fields and are not written to the target file. The feature list shows bundle states as `On`, `Partial`, and `Off`; missing keys in a partial bundle show `Needed`.
+The editor shows the `Groups` list, keys in the current group, and help on one screen. Required fields, errors, and the number of changes appear at the top. Values stay in memory until saved. Secret values are masked on screen and while editing; editing starts with an empty input. Pressing Enter with it empty keeps the existing value. An existing protected key cannot be changed. The editor does not use a mouse, and terminal text selection and copying continue to work. When multiple files are read, the title shows the number of read-only files. Values from another file show `Other file`; values filled through an old name or alternative show `Old name` or `Alternate`. Values from another file show only the state of switches and choice fields and are not written to the target file. The `Groups` list shows bundle states as `On`, `Partial`, and `Off`; missing keys in a partial bundle show `Needed`.
 
 Field status labels are `Set`, `Empty`, `Invalid`, `Changed`, `Generated`, `Suggested`, `Protected`, `Editing`, `Other file`, `Old name`, `Alternate`, `Needed`, `Optional`, and `Default`.
 
@@ -190,7 +190,7 @@ Pressing `Ctrl+S` shows the changed keys and empty required keys and asks whethe
 | Shortcut | Action |
 | --- | --- |
 | Up, Down | Move between fields |
-| Left, Right, Tab, Shift+Tab | Switch between the feature list and key list |
+| Left, Right, Tab, Shift+Tab | Switch between the `Groups` list and key list |
 | PageUp, PageDown | Move between groups |
 | Enter | Edit a value. Choose choice values from a list. |
 | Space | Toggle a switch |
