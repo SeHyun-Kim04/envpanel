@@ -8,6 +8,8 @@ export type SetupAction =
   | { kind: 'backup' }
   | { kind: 'rename'; to: string };
 
+export type PromptKeyAction = 'navigate' | 'select' | 'all' | 'invert' | 'submit';
+
 export type EditorStatusCode =
   | 'editing' | 'optional' | 'default' | 'invalid' | 'empty' | 'protected'
   | 'generated' | 'suggested' | 'changed' | 'set' | 'other-file'
@@ -249,6 +251,7 @@ export interface Messages {
     requiredValue(key: string): string;
     protectedInputInvalid(key: string): string;
     retryInput(key: string, message: string): string;
+    promptKeyAction(action: PromptKeyAction): string;
   };
   editor: {
     status(code: EditorStatusCode): string;

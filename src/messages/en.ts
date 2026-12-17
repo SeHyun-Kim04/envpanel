@@ -228,6 +228,7 @@ export const en: Messages = {
     requiredValue: (key) => `${key} is required.`,
     protectedInputInvalid: (key) => `The value for protected key ${key} is invalid. Check the existing key.`,
     retryInput: (key, message) => `${key}: ${message}. Enter it again.`,
+    promptKeyAction: (action) => ({ navigate: 'navigate', select: 'select', all: 'all', invert: 'invert', submit: 'submit' })[action],
   },
   editor: {
     status: (code) => ({

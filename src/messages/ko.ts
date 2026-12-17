@@ -234,6 +234,7 @@ export const ko: Messages = {
     requiredValue: (key) => `${key} 값이 필요합니다.`,
     protectedInputInvalid: (key) => `${key} 보호 키 입력값이 유효하지 않습니다. 기존 키를 확인하세요.`,
     retryInput: (key, message) => `${key}: ${message}. 다시 입력해 주세요.`,
+    promptKeyAction: (action) => ({ navigate: '이동', select: '선택', all: '전체', invert: '반전', submit: '확인' })[action],
   },
   editor: {
     status: (code) => ({

@@ -4,7 +4,7 @@
 
 ## 미출시
 
-- `locale` 옵션으로 화면 문구를 영어로 바꿀 수 있습니다. 기본은 한국어이며, 영어 문서는 영어 출력과 영어 그림을 씁니다.
+- `locale` 옵션으로 화면 문구를 영어로 바꿀 수 있습니다. 기본은 한국어이며, 순차 질문 아래의 키 안내도 이 설정을 따릅니다. 영어 문서는 영어 출력과 영어 그림을 씁니다.
 - 여러 env 파일을 읽습니다. `check`와 `setup`의 `files` 옵션, 여러 번 지정하는 `--file`, 설정의 `defaultFiles`를 추가했습니다. `setup`은 첫 파일에만 씁니다.
 - 값으로 켜지는 기능 묶음(`features`), 환경별 권장(`recommendations`의 `env`), 대체 키(`alternatives`), 옛 이름(`renamedFrom`), 라이브러리 키 분류(`isLibraryKey`)를 추가했습니다.
 - 점검 결과에 `files`, `fileProblems`, `features`, `legacyKeys`, `libraryKeys`를 추가했습니다. `files`나 `defaultFiles`로 읽을 때 파일 문제는 점검 실패입니다.

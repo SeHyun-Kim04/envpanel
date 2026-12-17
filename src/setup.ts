@@ -1,6 +1,5 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { checkbox, confirm, input, password, select } from '@inquirer/prompts';
 import { parseEnvFile, SECTION_DIVIDER } from './env-file';
 import { formatCheckReport, readEnvFiles, resolveEnvFiles, runCheck, type EnvCheckResult } from './check';
 import { displayTarget, hasValue, Project } from './project';
@@ -8,18 +7,17 @@ import { gitIgnoreWarnings } from './git';
 import { writeEnvFile } from './storage';
 import { EditorModel, type EditorFilePlan } from './editor/model';
 import { runEditor } from './editor/run';
-import type { SetupOptions, SetupPrompts, Values } from './types';
+import type { SetupOptions, Values } from './types';
 import type { SetupAction } from './messages/types';
 import { visibleWidth } from './editor/text';
 import { messagesFor } from './messages';
+import { defaultPrompts } from './prompts';
 
 export interface SetupResult {
   changed: boolean;
   backupFile?: string;
   check: EnvCheckResult;
 }
-
-const DEFAULT_PROMPTS: SetupPrompts = { input, password, select, checkbox, confirm };
 
 export function buildSetupFile(
   project: Project,
@@ -190,7 +188,7 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
       return { changed: model.savedAny, ...(model.backupFile ? { backupFile: model.backupFile } : {}), check: checkResult };
     }
   }
-  const prompts = options.prompts ?? DEFAULT_PROMPTS;
+  const prompts = options.prompts ?? defaultPrompts(project.messages);
   const actions = new Map<string, SetupAction>();
   const currentValues = () => Object.fromEntries(document.activeValues());
   const mergedValues = (): Record<string, string> => ({ ...readOnlyValues, ...currentValues() });
