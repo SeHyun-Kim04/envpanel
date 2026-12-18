@@ -7,6 +7,7 @@ import {
 } from './check';
 import { runExample, renderExample } from './example';
 import { Project } from './project';
+import { formatScanReport, runScan, scanPassed } from './scan';
 import { setup } from './setup';
 import { formatTidyReport, runTidy } from './tidy';
 import type { TidyOptions } from './tidy';
@@ -23,6 +24,7 @@ export {
 } from './check';
 export { EnvFile, formatValue, parseEnvFile, type EnvLine, type EnvLineKind } from './env-file';
 export { randomSecret } from './project';
+export { formatScanReport, scanPassed } from './scan';
 export { formatTidyReport, type TidyOptions, type TidyResult } from './tidy';
 export {
   checkValue,
@@ -35,7 +37,7 @@ export {
 export type { SetupResult } from './setup';
 export type * from './types';
 
-const COMMANDS = ['setup', 'check', 'guide', 'tidy', 'example'] as const;
+const COMMANDS = ['setup', 'check', 'guide', 'scan', 'tidy', 'example'] as const;
 type Command = (typeof COMMANDS)[number];
 
 function isCommand(command: string): command is Command {
@@ -64,6 +66,12 @@ function parseArgs(command: Command, args: string[], messages: Messages['cli']) 
   const files: string[] = [];
   for (let index = 0; index < args.length; index++) {
     const flag = args[index];
+    if (command === 'scan') {
+      if (flag === '--verbose') options.verbose = true;
+      else if (flag === '--warn') options.warn = true;
+      else throw new Error(messages.unknownOption(flag));
+      continue;
+    }
     if (command === 'tidy') {
       if (flag === '--dry-run') options.dryRun = true;
       else if (flag === '--env' || flag === '--file') {
@@ -129,6 +137,7 @@ export function createEnvTool<const TConfig extends EnvConfig>(
   const guide = (options: { env?: string; key?: string } = {}) =>
     new Project(config, options.env).guide(options.key);
   const check = (options: EnvOptions = {}) => runCheck(new Project(config, options.env), options);
+  const scan = (options: { rootDir?: string } = {}) => runScan(new Project(config), options);
   const runSetup = (options: SetupOptions = {}) => setup(new Project(config, options.env), options);
   const tidy = (options: TidyOptions = {}) => runTidy(new Project(config, options.env), options);
   const example = (options: { env?: string } = {}) => renderExample(new Project(config, options.env));
@@ -143,6 +152,13 @@ export function createEnvTool<const TConfig extends EnvConfig>(
     try {
       const options = parseArgs(command, args, messages.cli);
       warn = !!options.warn;
+      if (command === 'scan') {
+        const result = scan();
+        const log = warn ? console.warn : console.log;
+        for (const line of formatScanReport(result, options.verbose)) log(line);
+        process.exitCode = warn || scanPassed(result) ? 0 : 1;
+        return;
+      }
       if (command === 'tidy') {
         const result = tidy(options);
         for (const line of formatTidyReport(result)) console.log(line);
@@ -178,6 +194,10 @@ export function createEnvTool<const TConfig extends EnvConfig>(
         process.exitCode = 1;
       } else if (error instanceof Error && error.name === 'ExitPromptError') {
         console.log(messages.cli.cancelled());
+      } else if (command === 'scan') {
+        const message = error instanceof Error ? error.message : String(error);
+        if (warn) console.warn(messages.cli.scanWarning(message));
+        else console.error(messages.cli.scanFailed(message));
       } else if (command === 'tidy') {
         const message = error instanceof Error ? error.message : String(error);
         console.error(messages.cli.tidyFailed(message));
@@ -193,5 +213,5 @@ export function createEnvTool<const TConfig extends EnvConfig>(
     }
   }
 
-  return { setup: runSetup, check, guide, tidy, example, cli };
+  return { setup: runSetup, check, guide, scan, tidy, example, cli };
 }

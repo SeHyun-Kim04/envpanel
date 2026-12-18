@@ -70,6 +70,8 @@ export interface EnvConfig<TEnvironment extends string = string> {
   fields: Record<string, EnvField<TEnvironment>>;
   /** 화면 문구 언어. 생략하면 'ko'. */
   locale?: EnvLocale;
+  /** 코드 점검(scan) 범위와 규칙 */
+  scan?: EnvScanConfig;
   title?: string;
   groupHeaders?: Record<string, string>;
   environment?: { key: string; values: readonly TEnvironment[] };
@@ -84,6 +86,40 @@ export interface EnvConfig<TEnvironment extends string = string> {
   isRetired?: (key: string) => boolean;
   /** fields에 없지만 라이브러리가 읽는 키인지 판정한다. */
   isLibraryKey?: (key: string) => boolean;
+}
+
+export interface EnvScanConfig {
+  /** 읽을 폴더나 파일. rootDir 기준 상대 경로. 기본 ['src'] */
+  include?: readonly string[];
+  /** 더 건너뛸 파일. rootDir 기준 상대 경로('/' 구분)를 받아 true면 건너뛴다. 폴더를 훑어 찾은 파일에만 쓴다 */
+  exclude?: (file: string) => boolean;
+  /** 점검 범위 밖에 있어 코드를 읽을 수 없는 함수 중 첫 인자로 env 키 이름을 받는 함수. 예: 'env.get' */
+  calls?: readonly string[];
+  /** 선언하지 않고 코드에서 읽어도 되는 키 */
+  ignore?: readonly string[] | ((key: string) => boolean);
+}
+
+export interface EnvCodeSite { file: string; line: number }
+export interface EnvCodeKey { key: string; sites: EnvCodeSite[] }
+export interface EnvUnknownRead { file: string; line: number; text: string }
+export interface EnvScanResult {
+  locale?: EnvLocale;
+  /** 읽은 범위. include의 표시 경로 */
+  include: string[];
+  /** 읽은 소스 파일 수 */
+  fileCount: number;
+  /** 코드가 읽는 모든 키 */
+  keys: EnvCodeKey[];
+  /** 실패: 선언에 없고 허용되지도 않은 키 */
+  undeclaredKeys: EnvCodeKey[];
+  /** 실패: isRetired가 true인데 코드가 읽는 키 */
+  retiredKeys: EnvCodeKey[];
+  /** 경고: 코드만 보고 키를 알 수 없는 읽기 */
+  unknownReads: EnvUnknownRead[];
+  /** 경고: 파싱하지 못한 파일 */
+  unreadFiles: { file: string; line: number; message: string }[];
+  /** 정보: 선언했지만 코드에서 찾지 못한 키 */
+  unreadFields: string[];
 }
 
 export interface EnvOptions {

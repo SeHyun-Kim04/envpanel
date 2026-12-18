@@ -9,6 +9,7 @@
 - 값으로 켜지는 기능 묶음(`features`), 환경별 권장(`recommendations`의 `env`), 대체 키(`alternatives`), 옛 이름(`renamedFrom`), 라이브러리 키 분류(`isLibraryKey`)를 추가했습니다.
 - 점검 결과에 `files`, `fileProblems`, `features`, `legacyKeys`, `libraryKeys`를 추가했습니다. `files`나 `defaultFiles`로 읽을 때 파일 문제는 점검 실패입니다.
 - `setup`이 저장한 파일과 백업이 git에서 무시되지 않으면 경고합니다.
+- 코드가 읽는데 선언하지 않은 키를 찾는 `scan` 명령과 설정 `scan`을 추가했습니다. env를 다른 이름에 담거나 넘겨도 따라가며, 키 이름을 받아 읽는 함수, `ConfigService`, 스키마 검증의 키도 찾습니다.
 - `check --missing`을 추가했습니다. 필수 항목 누락만 한 줄로 보여 주며 형식 오류는 실패로 치지 않습니다.
 - 기존 파일을 질문 없이 그룹 순서로 정리하는 `tidy` 명령을 추가했습니다. 원본을 백업하며 `--dry-run`은 바뀔 내용만 보여 줍니다.
 - 선언으로 `.env.example`을 만드는 `example` 명령을 추가했습니다. `--write`로 저장하고 `--check`로 선언과 다른지 확인합니다.

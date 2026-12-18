@@ -11,21 +11,23 @@
 | `guide [KEY]` | `--env <환경>` | 전체 항목 또는 지정한 항목의 안내를 출력합니다. 파일을 읽거나 쓰지 않습니다. 등록되지 않은 `KEY`는 오류입니다. |
 | `setup` | `--file <경로>`, `--env <환경>`, `--clean`, `--plain`, `--guide` | `.env`를 대화형으로 설정합니다. `--file`의 기본값은 현재 디렉터리의 `.env`입니다. `--file`을 여러 번 주면 첫 파일에만 쓰고 나머지는 값만 읽습니다. |
 | `check` | `--file <경로>`, `--env <환경>`, `--verbose`, `--missing`, `--warn`, `--guide` | 파일을 읽어 누락과 형식 오류를 점검합니다. `--file`을 여러 번 주면 모든 파일을 합쳐 점검합니다. `--verbose`는 그룹별 미설정 항목을 추가로 출력합니다. `--missing`은 필수 항목 누락만 한 줄로 출력하고 형식 오류는 실패로 치지 않습니다. `--verbose`와 함께 쓸 수 없습니다. `--warn`은 점검 결과를 표준 오류로 출력하고 종료 코드 0으로 끝냅니다. |
+| `scan` | `--verbose`, `--warn` | 소스 코드를 읽어 코드가 읽는데 선언하지 않은 키를 찾습니다. `.env`를 읽지 않습니다. `--verbose`는 코드에서 찾지 못한 선언을 추가로 출력합니다. `--warn`은 결과를 표준 오류로 출력하고 종료 코드 0으로 끝냅니다. |
 | `tidy` | `--file <경로>`, `--env <환경>`, `--dry-run` | 기존 파일을 질문 없이 그룹 순서로 정리합니다. `--file`을 여러 번 주면 첫 파일만 정리하고 나머지는 값만 읽습니다. `--dry-run`은 파일을 쓰지 않고 바뀔 내용만 출력합니다. |
 | `example` | `--env <환경>`, `--file <경로>`, `--write`, `--check` | 선언으로 예시 파일 내용을 만들어 출력합니다. `--write`는 파일에 저장하고 `--check`는 파일이 선언과 같은지 비교합니다. `--file`의 기본값은 현재 디렉터리의 `.env.example`입니다. |
 
-`setup`과 `check`에 `--guide`를 붙이면 대상 파일에 접근하지 않고 안내만 출력합니다. 모르는 옵션이나 값이 없는 `--env`, `--file`은 오류입니다. `guide`에는 `--file`을 여러 번 줄 수 없습니다. `--file`을 생략하고 `defaultFiles`를 선언했으면 그 목록을 읽습니다. `tidy`와 `example`은 표에 적은 옵션만 받으며 `--guide`도 받지 않습니다. `example`에는 `--file`을 한 번만 줄 수 있고 `--write`와 `--check`를 함께 쓸 수 없습니다. 목록에 없는 명령은 `알 수 없는 명령입니다` 오류를 출력합니다.
+`setup`과 `check`에 `--guide`를 붙이면 대상 파일에 접근하지 않고 안내만 출력합니다. 모르는 옵션이나 값이 없는 `--env`, `--file`은 오류입니다. `guide`에는 `--file`을 여러 번 줄 수 없습니다. `--file`을 생략하고 `defaultFiles`를 선언했으면 그 목록을 읽습니다. `scan`은 `--verbose`와 `--warn` 외의 옵션을 받지 않습니다. `tidy`와 `example`은 표에 적은 옵션만 받으며 `--guide`도 받지 않습니다. `example`에는 `--file`을 한 번만 줄 수 있고 `--write`와 `--check`를 함께 쓸 수 없습니다. 목록에 없는 명령은 `알 수 없는 명령입니다` 오류를 출력합니다.
 
 종료 코드는 다음과 같습니다.
 
 - `guide`는 0입니다.
 - `check`는 통과 시 0, 실패 시 1입니다.
 - `setup`은 설정을 마친 뒤 점검이 통과하면 0, 아니면 1입니다. 오류, 중단, 취소는 1입니다.
+- `scan`은 선언에 없는 키나 코드가 읽는 폐기 키가 있으면 1, 없으면 0입니다. 설정 오류도 1입니다.
 - `check --missing`은 필수 항목 누락과 파일 문제가 없으면 0, 있으면 1입니다. 형식 오류는 보지 않습니다.
 - `tidy`는 정리했거나 바꿀 내용이 없으면 0, 오류면 1입니다.
 - `example`은 출력과 `--write`가 0입니다. `--check`는 파일이 선언과 같으면 0, 다르거나 없으면 1입니다. 오류는 1입니다.
 - 목록에 없는 명령은 1입니다.
-- `check --warn`은 점검 결과와 관계없이 0입니다.
+- `check --warn`과 `scan --warn`은 결과와 관계없이 0입니다. 모르는 옵션 같은 사용법 오류는 1입니다.
 
 `--env`를 생략하면 `setup`과 `tidy`는 기존 파일의 환경 값이 지원 목록에 있을 때 그 값을 이어 쓰고, 그렇지 않으면 `environment.values`의 첫 값을 사용합니다. `check`, `guide`, `example`은 첫 값을 사용합니다. 새 파일에는 선택한 환경 값을 기록합니다.
 
@@ -65,6 +67,7 @@
 | `warnings` | `(values) => string[]` | 실패로 처리하지 않는 주의 문구를 반환합니다. |
 | `isRetired` | `(key) => boolean` | 폐기된 키인지 판정합니다. |
 | `isLibraryKey` | `(key) => boolean` | 앱 코드가 아니라 라이브러리가 읽는 키인지 판정합니다. |
+| `scan` | `EnvScanConfig` | 코드 점검의 범위와 규칙입니다. '코드 점검'에 있습니다. |
 | `locale` | `'ko'` 또는 `'en'` | 모든 출력 문구의 언어입니다. 생략하면 `'ko'`입니다. `LANG` 같은 시스템 설정으로 언어를 정하지 않습니다. 지원하지 않는 값이면 `createEnvTool`이 `Unsupported locale: <value>. Use 'ko' or 'en'.` 오류를 즉시 냅니다. `title`, `group`, `description`, `source`, `toggle`, 기능 묶음 이름, `purpose`, `validate`와 `warnings`의 문구는 번역하지 않습니다. |
 
 ### 필수 조건
@@ -326,20 +329,114 @@ CI에서는 다음처럼 예시 파일이 선언과 같은지 확인합니다.
 - run: node env.cjs example --check
 ```
 
+## 코드 점검
+
+`scan`은 소스 코드를 읽어 코드가 읽는데 `fields`에 선언하지 않은 키를 찾습니다. `.env`를 읽지 않으므로 비밀값이 없는 CI에서도 실행할 수 있습니다. 코드를 읽는 파서가 envpanel에 들어 있어 따로 설치할 패키지는 없습니다.
+
+```js
+createEnvTool({
+  fields: {
+    PORT: { default: '8080' },
+    MAIL_ENABLED: { toggle: '메일 발송' },
+    SMTP_PASSWORD: { required: { when: 'MAIL_ENABLED' }, secret: true },
+  },
+  scan: { ignore: ['NODE_ENV'] },
+})
+```
+
+| 옵션 | 형식 | 설명 |
+| --- | --- | --- |
+| `include` | `string[]` | 읽을 폴더나 파일입니다. 기본값은 `['src']`입니다. |
+| `exclude` | `(file) => boolean` | 폴더에서 찾은 파일 중 더 건너뛸 파일입니다. `src/legacy/old.ts`처럼 `/`로 구분한 상대 경로를 받습니다. |
+| `calls` | `string[]` | 점검 범위 밖에 있어 코드를 읽을 수 없는 함수나 메서드 중 첫 인자로 env 키 이름을 받는 것입니다. 예: `'env.get'` |
+| `ignore` | `string[]` 또는 `(key) => boolean` | 선언하지 않고 읽어도 되는 키입니다. |
+
+- 폴더에서는 `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` 파일을 읽습니다. `node_modules`, `.`으로 시작하는 폴더, `__tests__`, `__mocks__`, `__fixtures__`, 테스트 파일(`*.spec.*`, `*.test.*`, `*.e2e-spec.*`), 타입 선언 파일(`*.d.ts`)은 건너뛰고 심볼릭 링크는 따라가지 않습니다. `include`에 직접 적은 파일과 폴더는 이 규칙에 걸려도 읽습니다. 빌드 결과 폴더가 범위에 들어가면 `exclude`로 뺍니다. 경로가 없거나 읽을 파일이 하나도 없으면 오류입니다.
+- 키로 읽는 형태는 `process.env.KEY`, `process.env['KEY']`, `const { KEY } = process.env`, `'KEY' in process.env`, `import.meta.env.KEY`입니다. `import process from 'node:process'`, `globalThis.process`, `NodeJS.ProcessEnv` 타입 매개변수로 읽어도 같습니다.
+- `process.env`를 다른 이름에 담거나(`const env = process.env`) 함수 인자, 객체 속성, 클래스 멤버로 넘기거나 다른 파일에서 가져와도 따라가서 읽는 곳의 키를 찾습니다. 다른 파일은 상대 경로, `tsconfig.json`과 `jsconfig.json`의 `paths`(`extends`와 `references` 포함), `package.json`의 `imports`로 찾습니다.
+- 키 이름을 받아 env를 읽는 함수(`function numberEnv(key) { return process.env[key] }`)는 따로 적지 않아도 찾습니다. 키와 위치는 그 함수를 부르는 곳에서 잡습니다. 키가 상수, 객체나 배열의 값, enum, 문자열 유니온 타입, 템플릿 문자열로 정해지면 가능한 값을 모두 펼칩니다.
+- NestJS `ConfigService`의 `get`, `getOrThrow`는 따로 적지 않아도 잡습니다. zod, Joi, yup, envalid, t3-env 스키마나 `ConfigModule.forRoot`의 `validationSchema`, `validate`로 env를 검증하면 스키마에 적은 키도 그 줄에서 잡습니다. Vite 설정의 `loadEnv(...)` 결과도 env로 봅니다.
+- `calls`는 점검 범위 밖에 있어 코드를 읽을 수 없는 함수에만 적습니다. 항목은 점으로 이은 이름의 끝이 같으면 맞습니다. `'env.get'`은 `this.env.get('PORT')`도 잡습니다. `'get'`처럼 짧게 적으면 다른 `get` 호출도 잡습니다.
+- `ConfigService`와 `calls`로 읽는 키는 첫 인자가 대문자, 숫자, 밑줄로 된 문자열일 때만 env 키로 보며 `'database.host'` 같은 설정 경로는 건너뜁니다.
+- `process.env.KEY = ...` 같은 대입, `delete`, `Object.assign(process.env, ...)`, `Object.defineProperty(process.env, ...)`는 읽기로 세지 않습니다. 주석과 문자열 안의 글자는 보지 않습니다.
+- 코드만 보고 키를 알 수 없는 곳은 `키를 알 수 없는 읽기`로 위치를 알립니다. 실패는 아닙니다. 키가 실행 중에 정해지는 `process.env[name]`, `process.env`를 점검 범위 밖 함수나 자식 프로세스(`spawn(cmd, args, { env: process.env })`)에 넘기는 곳, `Object.keys(process.env)`처럼 통째로 훑는 곳, 가져다 쓰는 파일이 없는 `export const env = process.env`가 여기에 들어갑니다.
+- 문법 오류로 파싱하지 못한 파일은 `읽지 못한 파일`로 오류 위치와 함께 알립니다. 그 파일의 키는 찾지 못하지만 실패는 아닙니다.
+- 코드가 읽는 키는 이 순서로 판정합니다. `fields`에 있으면 선언된 키, `renamedFrom`의 옛 이름이면 통과, `isRetired(key)`가 true이면 코드가 읽는 폐기 키, `isLibraryKey(key)`가 true이거나 `ignore`에 있으면 통과, 나머지는 선언에 없는 키입니다. 기본 허용 목록은 없습니다. `NODE_ENV`나 Vite의 `import.meta.env.MODE`처럼 선언하지 않는 키는 `ignore`에 적습니다.
+- 코드가 읽는 폐기 키는 `isRetired`가 아직 쓰는 키를 폐기로 판정한 경우입니다. 그대로 두면 `setup`이 그 키를 주석 처리해 앱이 값을 잃습니다.
+- 선언했지만 코드에서 찾지 못한 키는 `--verbose`에서 `코드에서 찾지 못한 선언`으로 알립니다. 라이브러리만 읽는 키일 수 있어 실패로 보지 않습니다.
+- 통과 조건(`scanPassed`)은 선언에 없는 키와 코드가 읽는 폐기 키가 없는 것입니다. `cli`의 종료 코드도 같은 조건을 씁니다.
+
+위 설정에서 `src`에 다음 세 파일이 있다고 합시다.
+
+`src/env.ts`
+
+```ts
+export function numberEnv(key: string, fallback: number) {
+  return Number(process.env[key] ?? fallback)
+}
+```
+
+`src/mail.ts`
+
+```ts
+export function mailEnabled() {
+  return process.env.MAIL_ENABLED === 'true'
+}
+
+export function smtpHost() {
+  return process.env.SMTP_HOST
+}
+
+export function setting(name: string) {
+  return process.env[name]
+}
+```
+
+`src/server.ts`
+
+```ts
+import { numberEnv } from './env'
+
+const port = Number(process.env.PORT ?? 8080)
+const timeout = numberEnv('SMTP_TIMEOUT', 30)
+if (process.env.NODE_ENV !== 'production') console.log(port, timeout)
+```
+
+`node env.cjs scan --verbose`의 출력입니다. 종료 코드는 1입니다.
+
+```text
+코드 점검 src (파일 3개)
+선언에 없는 키 2개
+  SMTP_HOST — src/mail.ts:6
+  SMTP_TIMEOUT — src/server.ts:4
+키를 알 수 없는 읽기 1곳
+  src/mail.ts:10 process.env[name]
+코드에서 찾지 못한 선언 1개 — SMTP_PASSWORD
+```
+
+`numberEnv`는 키 이름을 받아 env를 읽는 함수라서 `SMTP_TIMEOUT`을 부르는 곳인 `src/server.ts:4`에서 잡았습니다. `setting`은 부르는 곳이 없어 키를 알 수 없으므로 `process.env[name]`을 알립니다. `--verbose`가 없으면 마지막 줄을 출력하지 않습니다.
+
+CI에서는 `.env` 없이 다음처럼 실행합니다.
+
+```yaml
+- run: node env.cjs scan
+```
+
 ## 프로그램에서 호출하기
 
 CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`로 불러올 수 있습니다. 타입 선언을 포함합니다.
 
-`createEnvTool(config)`은 `setup`, `check`, `guide`, `tidy`, `example`, `cli`를 반환합니다. 모든 옵션은 생략할 수 있으며 기본 대상 파일은 현재 디렉터리의 `.env`입니다. `defaultFiles`를 선언했으면 그 목록입니다.
+`createEnvTool(config)`은 `setup`, `check`, `guide`, `scan`, `tidy`, `example`, `cli`를 반환합니다. 모든 옵션은 생략할 수 있으며 기본 대상 파일은 현재 디렉터리의 `.env`입니다. `defaultFiles`를 선언했으면 그 목록입니다.
 
 | 함수 | 시그니처와 결과 |
 | --- | --- |
 | `guide` | `guide({ env?, key? })`는 안내 문자열 배열(`string[]`)을 반환합니다. |
 | `check` | `check({ rootDir?, file?, files?, env? })`는 `EnvCheckResult`를 반환합니다. 결과에는 `env`, `file`, `files`, `fileExists`, `fileProblems`, `switches`, `features`, `warnings`, `validationIssues`, `missingCodeKeys`, `missingRequiredKeys`, `missingHelp`, `missingCodeKeyGroups`, `legacyKeys`, `libraryKeys`, `unusedKeys`, `retiredKeys`가 있습니다. `files`는 읽은 파일, `fileProblems`는 `{ file, reason }`(`missing`, `directory`, `not-file`), `features`는 `{ name, keys, state, missing }`(`on`, `partial`, `off`), `legacyKeys`는 `{ key, preferred }`입니다. |
 | `setup` | `setup({ rootDir?, file?, files?, env?, clean?, mode?, prompts?, output?, terminal? })`는 `Promise<{ changed, backupFile?, check }>`를 반환합니다. |
+| `scan` | `scan({ rootDir? })`는 `EnvScanResult`를 반환합니다. 결과에는 `include`, `fileCount`, `keys`, `undeclaredKeys`, `retiredKeys`, `unknownReads`, `unreadFiles`, `unreadFields`가 있습니다. `keys`, `undeclaredKeys`, `retiredKeys`는 `{ key, sites }`이고 `sites`는 `{ file, line }`입니다. `unknownReads`는 `{ file, line, text }`, `unreadFiles`는 `{ file, line, message }`입니다. |
 | `tidy` | `tidy({ rootDir?, file?, files?, env?, dryRun? })`는 `TidyResult`를 반환합니다. 결과에는 `env`, `file`, `changed`, `written`, `backupFile`, `renamed`, `blankRemoved`, `retiredRemoved`, `commentLinesRemoved`, `unregisteredKeys`, `warnings`가 있습니다. `renamed`는 `{ key, preferred }`, `blankRemoved`는 `{ key, fallback? }`이며 파일의 값은 담지 않습니다. 대상 파일이 없거나 정리할 수 없으면 오류를 던집니다. |
 | `example` | `example({ env? })`는 예시 파일 내용 문자열을 반환합니다. 파일을 읽거나 쓰지 않습니다. |
-| `cli` | `cli(command, args = process.argv.slice(2))`는 결과를 출력하고 `process.exitCode`를 설정합니다. command는 `setup`, `check`, `guide`, `tidy`, `example` 중 하나입니다. 목록에 없으면 오류를 출력하고 `process.exitCode`를 1로 둡니다. |
+| `cli` | `cli(command, args = process.argv.slice(2))`는 결과를 출력하고 `process.exitCode`를 설정합니다. command는 `setup`, `check`, `guide`, `scan`, `tidy`, `example` 중 하나입니다. 목록에 없으면 오류를 출력하고 `process.exitCode`를 1로 둡니다. |
 
 `prompts`는 `input`, `password`, `select`, `checkbox`, `confirm` 함수를 가진 `SetupPrompts` 객체입니다. `output`은 한 줄을 출력하는 함수이며 기본값은 `console.log`입니다. `terminal`은 편집기 입출력과 중단 신호를 받는 `{ stdin, stdout, signal }` 객체입니다.
 
@@ -351,6 +448,8 @@ CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`
 | `formatCheckReport(result, verbose?)` | 점검 보고서 줄인 `string[]`입니다. |
 | `missingCheckPassed(result)` | 필수 항목 누락과 파일 문제가 없는지인 `boolean`입니다. 형식 오류는 보지 않습니다. |
 | `formatMissingReport(result)` | `check --missing` 보고서 줄인 `string[]`입니다. |
+| `scanPassed(result)` | 코드 점검 통과 여부인 `boolean`입니다. |
+| `formatScanReport(result, verbose?)` | 코드 점검 보고서 줄인 `string[]`입니다. |
 | `formatTidyReport(result)` | `tidy` 보고서 줄인 `string[]`입니다. |
 | `randomSecret()` | 32바이트 난수의 Base64URL 문자열입니다. |
 | `parseEnvFile(text, locale?)` | 주석을 보존해 편집하는 `EnvFile`입니다. `locale`을 생략하면 `'ko'`입니다. |
@@ -360,7 +459,7 @@ CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`
 | `unitLabel(unit, locale?)`, `switchStates(value)` | 단위 이름과 스위치 상태를 반환합니다. `unitLabel`의 `locale`을 생략하면 `'ko'`입니다. |
 | `valueFromJoi(description)` | Joi 설명 JSON에서 `{ value?, default? }`를 반환합니다. |
 
-주요 타입은 `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, `Values`입니다.
+주요 타입은 `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvScanConfig`, `EnvScanResult`, `EnvCodeKey`, `EnvCodeSite`, `EnvUnknownRead`, `EnvLine`, `EnvLineKind`, `Values`입니다.
 
 ## 개발
 

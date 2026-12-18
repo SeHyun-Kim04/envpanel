@@ -189,3 +189,5 @@ Output of `node env.en.cjs check`:
 File .env.development.local, .env.development, environment development
 Required keys and formats passed
 ```
+
+`node env.en.cjs scan` also finds keys read through `ConfigService` `get` and `getOrThrow` and compares them with the declaration. It assumes the app code is in `src`.

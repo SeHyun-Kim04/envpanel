@@ -11,6 +11,7 @@ import {
   createEnvTool,
   formatCheckReport,
   formatMissingReport,
+  formatScanReport,
   formatTidyReport,
   ruleText,
   unitLabel,
@@ -105,6 +106,7 @@ function englishConfig(): EnvConfig {
       : [],
     isRetired: (key) => key.startsWith('LEGACY_'),
     isLibraryKey: (key) => key.startsWith('LIBRARY_'),
+    scan: { include: ['src'] },
   };
 }
 
@@ -248,6 +250,75 @@ describe('English locale', () => {
     expectNoHangul(log.mock.calls);
     expect(log).toHaveBeenCalledWith('Example file matches the declarations — .env.example');
     expect(process.exitCode).toBe(0);
+  });
+
+  it('localizes passing, failing, and verbose code scan reports', () => {
+    const passingRoot = makeRoot();
+    write(passingRoot, 'src/env.ts', 'const port = process.env.PORT;\n');
+    const passingTool = createEnvTool({ locale: 'en', fields: { PORT: {} }, scan: { include: ['src'] } });
+    const passing = passingTool.scan({ rootDir: passingRoot });
+    expectNoHangul(formatScanReport(passing));
+    expect(passing.locale).toBe('en');
+    expect(formatScanReport(passing)).toEqual([
+      'Code scan src (1 file)',
+      'No undeclared keys (the code reads 1 key)',
+    ]);
+
+    const failingRoot = makeRoot();
+    write(failingRoot, 'src/env.ts', 'const value = process.env.UNKNOWN_KEY;\n');
+    const failingTool = createEnvTool({ locale: 'en', fields: { DECLARED_BUT_UNUSED: {} }, scan: { include: ['src'] } });
+    const failed = failingTool.scan({ rootDir: failingRoot });
+    const report = formatScanReport(failed, true);
+    expectNoHangul(report);
+    expect(report).toContain('1 undeclared key');
+    expect(report).toContain('1 declaration not found in code — DECLARED_BUT_UNUSED');
+  });
+
+  it('matches the English scan report documented in the guide', () => {
+    const root = makeRoot();
+    write(root, 'src/env.ts', [
+      'export function numberEnv(key: string, fallback: number) {',
+      '  return Number(process.env[key] ?? fallback)',
+      '}',
+    ].join('\n'));
+    write(root, 'src/mail.ts', [
+      'export function mailEnabled() {',
+      "  return process.env.MAIL_ENABLED === 'true'",
+      '}',
+      '',
+      'export function smtpHost() {',
+      '  return process.env.SMTP_HOST',
+      '}',
+      '',
+      'export function setting(name: string) {',
+      '  return process.env[name]',
+      '}',
+    ].join('\n'));
+    write(root, 'src/server.ts', [
+      "import { numberEnv } from './env'",
+      '',
+      'const port = Number(process.env.PORT ?? 8080)',
+      "const timeout = numberEnv('SMTP_TIMEOUT', 30)",
+      "if (process.env.NODE_ENV !== 'production') console.log(port, timeout)",
+    ].join('\n'));
+    const tool = createEnvTool({
+      locale: 'en',
+      fields: {
+        PORT: { default: '8080' },
+        MAIL_ENABLED: { toggle: 'Email delivery' },
+        SMTP_PASSWORD: { required: { when: 'MAIL_ENABLED' }, secret: true },
+      },
+      scan: { ignore: ['NODE_ENV'] },
+    });
+    expect(formatScanReport(tool.scan({ rootDir: root }), true)).toEqual([
+      'Code scan src (3 files)',
+      '2 undeclared keys',
+      '  SMTP_HOST — src/mail.ts:6',
+      '  SMTP_TIMEOUT — src/server.ts:4',
+      '1 read with an unknown key',
+      '  src/mail.ts:10 process.env[name]',
+      '1 declaration not found in code — SMTP_PASSWORD',
+    ]);
   });
 
   it('localizes CLI errors and restores the caller exit code after each case', async () => {

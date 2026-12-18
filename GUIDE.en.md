@@ -11,21 +11,23 @@ Installation and quick start are in the [README](README.en.md).
 | `guide [KEY]` | `--env <environment>` | Prints guidance for all fields or one field. It does not read or write a file. An unregistered `KEY` is an error. |
 | `setup` | `--file <path>`, `--env <environment>`, `--clean`, `--plain`, `--guide` | Configures `.env` interactively. The default for `--file` is `.env` in the current directory. Repeating `--file` writes only to the first file and reads values from the rest. |
 | `check` | `--file <path>`, `--env <environment>`, `--verbose`, `--missing`, `--warn`, `--guide` | Checks the file for missing values and format errors. Repeating `--file` checks the files together. `--verbose` also prints unset fields by group. `--missing` prints only missing required keys on one line and does not count format errors as failures. It cannot be used with `--verbose`. `--warn` writes the report to standard error and exits with code 0. |
+| `scan` | `--verbose`, `--warn` | Reads source code to find keys read by the code but not declared. It does not read `.env`. `--verbose` also lists declarations not found in the code. `--warn` writes the result to standard error and exits with code 0. |
 | `tidy` | `--file <path>`, `--env <environment>`, `--dry-run` | Rewrites existing files in group order without prompting. Repeated `--file` options tidy only the first file and read values from the rest. `--dry-run` shows what would change without writing the file. |
 | `example` | `--env <environment>`, `--file <path>`, `--write`, `--check` | Generates example file contents from the declaration and prints them. `--write` saves to a file; `--check` compares a file with the declaration. The default for `--file` is `.env.example` in the current directory. |
 
-Adding `--guide` to `setup` or `check` prints guidance without accessing the target file. Unknown options and `--env` or `--file` without a value are errors. `guide` does not accept repeated `--file` options. If `--file` is omitted and `defaultFiles` is declared, that list is read. `tidy` and `example` accept only the options listed in the table and do not accept `--guide`. `example` accepts `--file` only once, and `--write` and `--check` cannot be used together. An unlisted command prints `Unknown command: <command>. Use one of <commands>.`.
+Adding `--guide` to `setup` or `check` prints guidance without accessing the target file. Unknown options and `--env` or `--file` without a value are errors. `guide` does not accept repeated `--file` options. If `--file` is omitted and `defaultFiles` is declared, that list is read. The `scan` command accepts no options other than `--verbose` and `--warn`. `tidy` and `example` accept only the options listed in the table and do not accept `--guide`. `example` accepts `--file` only once, and `--write` and `--check` cannot be used together. An unlisted command prints `Unknown command: <command>. Use one of <commands>.`.
 
 Exit codes:
 
 - `guide` exits with 0.
 - `check` exits with 0 when it passes and 1 when it fails.
 - `setup` exits with 0 if the check passes after setup, and 1 otherwise. Errors, interruption, and cancellation exit with 1.
+- `scan` exits with 1 if it finds undeclared keys or keys read by the code that are retired, and 0 otherwise. Configuration errors also exit with 1.
 - `check --missing` exits with 0 when there are no missing required keys or file problems, and 1 otherwise. It ignores format errors.
 - `tidy` exits with 0 if it tidies the file or has nothing to change, and 1 on error.
 - `example` exits with 0 when printing or using `--write`. With `--check`, it exits with 0 if the file matches the declaration, and 1 if it differs or is missing. Errors exit with 1.
 - An unlisted command exits with 1.
-- `check --warn` always exits with 0.
+- `check --warn` and `scan --warn` exit with 0 regardless of the result. Usage errors such as an unknown option exit with 1.
 
 When `--env` is omitted, `setup` and `tidy` continue with the environment value in an existing file if it is supported. Otherwise, they use the first value in `environment.values`. `check`, `guide`, and `example` use the first value. A new file records the selected environment.
 
@@ -65,6 +67,7 @@ When `--env` is omitted, `setup` and `tidy` continue with the environment value 
 | `warnings` | `(values) => string[]` | Returns warnings that do not fail the check. |
 | `isRetired` | `(key) => boolean` | Identifies retired keys. |
 | `isLibraryKey` | `(key) => boolean` | Identifies keys read by a library rather than app code. |
+| `scan` | `EnvScanConfig` | Code scan scope and rules. See Code scan. |
 | `locale` | `'ko'` or `'en'` | Language for all output. Defaults to `'ko'`. The language is not taken from `LANG` or other system settings. An unsupported value makes `createEnvTool` throw `Unsupported locale: <value>. Use 'ko' or 'en'.` immediately. Configuration text such as `title`, `group`, `description`, `source`, `toggle`, feature names, `purpose`, and `validate` or `warnings` messages is not translated. |
 
 ### Required conditions
@@ -328,20 +331,115 @@ In CI, check that the example file matches the declaration:
 - run: node env.cjs example --check
 ```
 
+## Code scan
+
+`scan` reads source code to find keys read by the code but not declared in `fields`. It does not read `.env`, so it can run in CI without secrets. The parser it uses ships with envpanel, so there is nothing else to install.
+
+```js
+createEnvTool({
+  locale: 'en',
+  fields: {
+    PORT: { default: '8080' },
+    MAIL_ENABLED: { toggle: 'Email delivery' },
+    SMTP_PASSWORD: { required: { when: 'MAIL_ENABLED' }, secret: true },
+  },
+  scan: { ignore: ['NODE_ENV'] },
+})
+```
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `include` | `string[]` | Folders or files to read. Defaults to `['src']`. |
+| `exclude` | `(file) => boolean` | Additional files to skip from folders. Receives a relative path with `/` separators, such as `src/legacy/old.ts`. |
+| `calls` | `string[]` | Functions or methods outside the scanned code whose first argument is an env key name. For example, `'env.get'`. |
+| `ignore` | `string[]` or `(key) => boolean` | Keys that may be read without being declared. |
+
+- Folders are scanned for `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, and `.cjs` files. It skips `node_modules`, folders beginning with `.`, `__tests__`, `__mocks__`, `__fixtures__`, test files (`*.spec.*`, `*.test.*`, `*.e2e-spec.*`), and declaration files (`*.d.ts`); symbolic links are not followed. Files and folders listed directly in `include` are read even when these rules would skip them. Exclude build output folders that fall within the scan scope. A missing path or a scan with no files to read is an error.
+- Recognized key reads are `process.env.KEY`, `process.env['KEY']`, `const { KEY } = process.env`, `'KEY' in process.env`, and `import.meta.env.KEY`. Reads through `import process from 'node:process'`, `globalThis.process`, or a parameter typed `NodeJS.ProcessEnv` count the same way.
+- When `process.env` is stored under another name (`const env = process.env`), passed as a function argument, object property, or class member, or imported from another file, the scan follows it and finds the keys where it is read. Other files are found through relative paths, `paths` in `tsconfig.json` and `jsconfig.json` (including `extends` and `references`), and `imports` in `package.json`.
+- Functions that take a key name and read env, such as `function numberEnv(key) { return process.env[key] }`, are found without configuration. The key and its location are taken from each call site. When a key comes from a constant, an object or array value, an enum, a string union type, or a template string, every possible value is listed.
+- NestJS `ConfigService` `get` and `getOrThrow` calls are found without configuration. When env is validated with a zod, Joi, yup, envalid, or t3-env schema, or with `validationSchema` or `validate` in `ConfigModule.forRoot`, the keys in the schema are found on their schema lines. The result of Vite's `loadEnv(...)` also counts as env.
+- List a function in `calls` only when its code is outside the scanned files. An entry matches when the dotted name ends with that entry. `'env.get'` also matches `this.env.get('PORT')`. A short entry such as `'get'` also matches other `get` calls.
+- For `ConfigService` and `calls`, the first argument counts as an env key only when it is a string made of uppercase letters, digits, and underscores; settings paths such as `'database.host'` are skipped.
+- Assignments such as `process.env.KEY = ...`, `delete`, `Object.assign(process.env, ...)`, and `Object.defineProperty(process.env, ...)` do not count as reads. Text in comments and strings is ignored.
+- Places where the key cannot be determined from the code are reported with their locations as reads with an unknown key. They do not fail the scan. Examples are `process.env[name]` with a key decided at run time, passing `process.env` to a function outside the scanned code or to a child process (`spawn(cmd, args, { env: process.env })`), walking all of it as in `Object.keys(process.env)`, and `export const env = process.env` with no file importing it.
+- Files that cannot be parsed because of a syntax error are reported as files that could not be read, with the error location. Keys in those files are not found, but they do not fail the scan.
+- Keys read by the code are classified in this order: keys in `fields` are declared; old names in `renamedFrom` pass; keys for which `isRetired(key)` is true are retired keys read by the code; keys for which `isLibraryKey(key)` is true or which appear in `ignore` pass; the remaining keys are undeclared. There is no default allowlist. Add undeclared keys such as `NODE_ENV` or Vite's `import.meta.env.MODE` to `ignore`.
+- A retired key read by the code is one that `isRetired` classifies as retired even though the code still uses it. If it stays retired, `setup` comments it out and the app loses its value.
+- Declarations that are not found in code are listed as `declarations not found in code` with `--verbose`. They may be read only by a library, so they do not fail the scan.
+- `scanPassed` passes when there are no undeclared keys and no retired keys read by the code. The `cli` exit code uses the same conditions.
+
+Suppose `src` has these three files for the configuration above.
+
+`src/env.ts`
+
+```ts
+export function numberEnv(key: string, fallback: number) {
+  return Number(process.env[key] ?? fallback)
+}
+```
+
+`src/mail.ts`
+
+```ts
+export function mailEnabled() {
+  return process.env.MAIL_ENABLED === 'true'
+}
+
+export function smtpHost() {
+  return process.env.SMTP_HOST
+}
+
+export function setting(name: string) {
+  return process.env[name]
+}
+```
+
+`src/server.ts`
+
+```ts
+import { numberEnv } from './env'
+
+const port = Number(process.env.PORT ?? 8080)
+const timeout = numberEnv('SMTP_TIMEOUT', 30)
+if (process.env.NODE_ENV !== 'production') console.log(port, timeout)
+```
+
+Output of `node env.cjs scan --verbose`. The exit code is 1.
+
+```text
+Code scan src (3 files)
+2 undeclared keys
+  SMTP_HOST — src/mail.ts:6
+  SMTP_TIMEOUT — src/server.ts:4
+1 read with an unknown key
+  src/mail.ts:10 process.env[name]
+1 declaration not found in code — SMTP_PASSWORD
+```
+
+`numberEnv` takes a key name and reads env, so `SMTP_TIMEOUT` is found at its call site, `src/server.ts:4`. `setting` has no callers, so its key is unknown and `process.env[name]` is reported. Without `--verbose`, the last line is omitted.
+
+In CI, run this without a `.env` file:
+
+```yaml
+- run: node env.cjs scan
+```
+
 ## Programmatic use
 
 The package is CommonJS and can also be imported from ESM with `import { createEnvTool } from 'envpanel'`. Type declarations are included.
 
-`createEnvTool(config)` returns `setup`, `check`, `guide`, `tidy`, `example`, and `cli`. All options are optional. The default target is `.env` in the current directory, or the `defaultFiles` list when declared.
+`createEnvTool(config)` returns `setup`, `check`, `guide`, `scan`, `tidy`, `example`, and `cli`. All options are optional. The default target is `.env` in the current directory, or the `defaultFiles` list when declared.
 
 | Function | Signature and result |
 | --- | --- |
 | `guide` | `guide({ env?, key? })` returns an array of guidance strings (`string[]`). |
 | `check` | `check({ rootDir?, file?, files?, env? })` returns `EnvCheckResult`, with `env`, `file`, `files`, `fileExists`, `fileProblems`, `switches`, `features`, `warnings`, `validationIssues`, `missingCodeKeys`, `missingRequiredKeys`, `missingHelp`, `missingCodeKeyGroups`, `legacyKeys`, `libraryKeys`, `unusedKeys`, and `retiredKeys`. `files` lists files read; `fileProblems` has `{ file, reason }` (`missing`, `directory`, `not-file`); `features` has `{ name, keys, state, missing }` (`on`, `partial`, `off`); and `legacyKeys` has `{ key, preferred }`. |
 | `setup` | `setup({ rootDir?, file?, files?, env?, clean?, mode?, prompts?, output?, terminal? })` returns `Promise<{ changed, backupFile?, check }>`. |
+| `scan` | `scan({ rootDir? })` returns `EnvScanResult`. It has `include`, `fileCount`, `keys`, `undeclaredKeys`, `retiredKeys`, `unknownReads`, `unreadFiles`, and `unreadFields`. `keys`, `undeclaredKeys`, and `retiredKeys` have `{ key, sites }`, where `sites` have `{ file, line }`. `unknownReads` have `{ file, line, text }`, and `unreadFiles` have `{ file, line, message }`. |
 | `tidy` | `tidy({ rootDir?, file?, files?, env?, dryRun? })` returns `TidyResult`, with `env`, `file`, `changed`, `written`, `backupFile`, `renamed`, `blankRemoved`, `retiredRemoved`, `commentLinesRemoved`, `unregisteredKeys`, and `warnings`. `renamed` has `{ key, preferred }`; `blankRemoved` has `{ key, fallback? }`. It contains no file values. It throws if the target is missing or cannot be tidied. |
 | `example` | `example({ env? })` returns the example file contents as a string. It does not read or write files. |
-| `cli` | `cli(command, args = process.argv.slice(2))` prints the result and sets `process.exitCode`. command is `setup`, `check`, `guide`, `tidy`, or `example`. An unlisted command prints an error and sets `process.exitCode` to 1. |
+| `cli` | `cli(command, args = process.argv.slice(2))` prints the result and sets `process.exitCode`. command is `setup`, `check`, `guide`, `scan`, `tidy`, or `example`. An unlisted command prints an error and sets `process.exitCode` to 1. |
 
 `prompts` is a `SetupPrompts` object with `input`, `password`, `select`, `checkbox`, and `confirm` functions. `output` is a function that prints a line, defaulting to `console.log`. `terminal` accepts editor input, output, and an abort signal as `{ stdin, stdout, signal }`.
 
@@ -353,6 +451,8 @@ Helper functions:
 | `formatCheckReport(result, verbose?)` | Check report lines as `string[]`. |
 | `missingCheckPassed(result)` | A `boolean` indicating there are no missing required keys or file problems. It ignores format errors. |
 | `formatMissingReport(result)` | `check --missing` report lines as `string[]`. |
+| `scanPassed(result)` | A `boolean` indicating whether the code scan passed. |
+| `formatScanReport(result, verbose?)` | Code scan report lines as `string[]`. |
 | `formatTidyReport(result)` | `tidy` report lines as `string[]`. |
 | `randomSecret()` | A Base64URL string from 32 random bytes. |
 | `parseEnvFile(text, locale?)` | An `EnvFile` that preserves comments when edited. `locale` defaults to `'ko'`. |
@@ -362,7 +462,7 @@ Helper functions:
 | `unitLabel(unit, locale?)`, `switchStates(value)` | Return the unit label and switch states. `locale` defaults to `'ko'` for `unitLabel`. |
 | `valueFromJoi(description)` | Returns `{ value?, default? }` from Joi description JSON. |
 
-Main types: `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvLine`, `EnvLineKind`, and `Values`.
+Main types: `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvScanConfig`, `EnvScanResult`, `EnvCodeKey`, `EnvCodeSite`, `EnvUnknownRead`, `EnvLine`, `EnvLineKind`, and `Values`.
 
 ## Development
 

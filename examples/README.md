@@ -191,3 +191,5 @@ PORT=3001
 파일 .env.development.local, .env.development, 환경 development
 필수 항목과 형식 검사 통과
 ```
+
+`node env.cjs scan`은 `ConfigService`의 `get`, `getOrThrow`로 읽는 키도 찾아 선언과 비교합니다. 앱 코드가 `src`에 있다고 보고 읽습니다.

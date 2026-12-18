@@ -312,6 +312,6 @@ describe('documented examples', () => {
 
   it.each(['environments', 'features', 'secrets', 'nestjs'])('%s exports the complete tool API', (folder) => {
     const tool = require(path.join(packageRoot, 'examples', folder, 'env.cjs'));
-    expect(['setup', 'check', 'guide', 'tidy', 'example', 'cli'].every((name) => typeof tool[name] === 'function')).toBe(true);
+    expect(['setup', 'check', 'guide', 'scan', 'tidy', 'example', 'cli'].every((name) => typeof tool[name] === 'function')).toBe(true);
   });
 });

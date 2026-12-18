@@ -78,6 +78,7 @@ node env.cjs guide SMTP_PASSWORD  # 한 항목만 안내
 node env.cjs setup                # 대화형 설정
 node env.cjs check --verbose      # 누락과 형식 점검
 node env.cjs check --missing      # 필수 항목 누락만 한 줄로
+node env.cjs scan                 # 코드가 읽는데 선언에 없는 키 점검
 node env.cjs tidy                 # 그룹 순서로 정리. 원본은 백업
 node env.cjs example --write      # 선언으로 .env.example 생성
 ```
@@ -134,6 +135,8 @@ MAIL_ENABLED=true
 ```
 
 `package.json` 스크립트에 등록해 쓰면 편합니다. 개발 서버를 막지 않고 누락만 알리려면 `"predev": "node env.cjs check --warn"`처럼 씁니다. `module.exports`로 내보낸 설정은 다른 스크립트에서 `require('./env.cjs')`로 다시 쓸 수 있습니다.
+
+CI에서는 `node env.cjs scan`으로 코드가 읽는데 선언하지 않은 키를 막을 수 있습니다. 소스 코드만 읽고 `.env`는 읽지 않으므로 비밀값이 필요 없습니다. 기본으로 `src`를 읽습니다. 읽는 범위와 규칙은 [GUIDE.md](GUIDE.md#코드-점검)에 있습니다.
 
 `node env.cjs tidy`는 기존 `.env`를 선언의 그룹 순서로 다시 쓰고 값이 빈 생략 가능 항목, 주석, 폐기 키를 지웁니다. 저장 전에 원본을 백업하며 `--dry-run`은 바뀔 내용만 보여 줍니다. `node env.cjs example --write`는 선언으로 `.env.example`을 만들고, CI에서 `node env.cjs example --check`를 실행하면 예시 파일이 선언과 어긋날 때 실패합니다. 결과 예는 [GUIDE.md](GUIDE.md#정리와-예시-파일)에 있습니다.
 

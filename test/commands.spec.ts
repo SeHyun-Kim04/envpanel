@@ -75,7 +75,7 @@ describe('CLI 명령 연결', () => {
   }
 
   it('알 수 없는 명령을 --warn과 무관하게 실패시킨다', async () => {
-    const expected = '알 수 없는 명령입니다: nope. setup, check, guide, tidy, example 중 하나를 쓰세요.';
+    const expected = '알 수 없는 명령입니다: nope. setup, check, guide, scan, tidy, example 중 하나를 쓰세요.';
     await cli('nope', []);
     expect(error).toHaveBeenCalledWith(expected);
     expect(process.exitCode).toBe(1);

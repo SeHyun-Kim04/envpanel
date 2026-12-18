@@ -81,6 +81,7 @@ node env.cjs guide SMTP_PASSWORD  # Guidance for one key
 node env.cjs setup                # Interactive setup
 node env.cjs check --verbose      # Check for missing values and format errors
 node env.cjs check --missing      # Only missing required keys, on one line
+node env.cjs scan                 # Find keys the code reads but does not declare
 node env.cjs tidy                 # Rewrite in group order, backing up the original
 node env.cjs example --write      # Generate .env.example from the declaration
 ```
@@ -137,6 +138,8 @@ To see only missing required keys, run `node env.cjs check --missing`. Format er
 ```
 
 Register the commands as `package.json` scripts. To report missing values without blocking the development server, use `"predev": "node env.cjs check --warn"`. Because the configuration is exported with `module.exports`, other scripts can reuse it with `require('./env.cjs')`.
+
+In CI, `node env.cjs scan` catches keys that the code reads but the configuration does not declare. It reads only source code, not `.env`, so it needs no secrets. It reads `src` by default. See [GUIDE.en.md](GUIDE.en.md#code-scan) for the files it reads and the rules.
 
 `node env.cjs tidy` rewrites an existing `.env` in the declaration's group order and removes empty optional values, comments, and retired keys. It backs up the original before saving; `--dry-run` shows only what would change. `node env.cjs example --write` creates `.env.example` from the declaration. In CI, run `node env.cjs example --check` to fail when the example file has drifted from the declaration. See [GUIDE.en.md](GUIDE.en.md#tidying-and-example-files) for output examples.
 
