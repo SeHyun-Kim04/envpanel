@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+_reference/
 *.tgz
 .DS_Store
 .env
