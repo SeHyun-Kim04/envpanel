@@ -1,6 +1,6 @@
 {
   "name": "envpanel",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Interactive .env setup, validation and field guides",
   "keywords": ["dotenv", "env", "environment-variables", "config", "setup", "validation", "cli", "tui"],
   "homepage": "https://github.com/SeHyun-Kim04/envpanel#readme",

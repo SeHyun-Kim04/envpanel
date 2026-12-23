@@ -4,6 +4,16 @@
 
 Notable changes for each released version. Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## 0.2.1 (2026-12-24)
+
+- Values that dotenv, docker compose `env_file`, and `docker run --env-file` read the same way are now written without quotes. Previously, values such as `https://x.io/cb?a=1&b=2` and one-line PEMs were wrapped in single quotes, which `docker run --env-file` kept as part of the value.
+- When quotes are needed for a value containing a single quote, double quotes are used. Previously, the value was wrapped in backticks, which docker compose kept as part of the value.
+- Values with spaces that end in a backslash, such as `C:\Program Files\`, are written without quotes. Previously, the closing quote was read as escaped, causing docker compose to reject the file.
+- `example` uses the same notation. If a default contains characters such as `*`, `&`, or non-ASCII characters, `example --check` may report a difference. Regenerate it with `example --write`.
+- If the target file cannot be replaced, such as when a container mounts a single file, envpanel writes directly to it. Previously, saving failed with an `EBUSY` error.
+- With sequential prompts, if you enter an invalid value for a protected key (`protect`), only that key is asked for again. Previously, `setup` stopped and did not save earlier entries.
+- A quoted value that ends with a backslash, such as `PASSWORD='pa$s\'`, now ends on its own line, as dotenv reads it. A value with no closing quote also ends on its line. Previously, envpanel joined the lines below into that value, so changing that key and saving deleted the keys below it.
+
 ## 0.2.0 (2026-12-20)
 
 - The `locale` option switches interface text to English. The default is Korean, and the keyboard hints shown below sequential prompts follow this setting too. The English documents use English output and English screenshots.
