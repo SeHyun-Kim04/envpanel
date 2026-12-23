@@ -19,7 +19,7 @@
 
 종료 코드는 다음과 같습니다.
 
-- `guide`는 0입니다.
+- `guide`는 0입니다. 등록되지 않은 `KEY`를 지정하면 1입니다.
 - `check`는 통과 시 0, 실패 시 1입니다.
 - `setup`은 설정을 마친 뒤 점검이 통과하면 0, 아니면 1입니다. 오류, 중단, 취소는 1입니다.
 - `scan`은 선언에 없는 키나 코드가 읽는 폐기 키가 있으면 1, 없으면 0입니다. 설정 오류도 1입니다.
@@ -459,7 +459,7 @@ CommonJS 패키지이며 ESM에서도 `import { createEnvTool } from 'envpanel'`
 | `unitLabel(unit, locale?)`, `switchStates(value)` | 단위 이름과 스위치 상태를 반환합니다. `unitLabel`의 `locale`을 생략하면 `'ko'`입니다. |
 | `valueFromJoi(description)` | Joi 설명 JSON에서 `{ value?, default? }`를 반환합니다. |
 
-주요 타입은 `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvScanConfig`, `EnvScanResult`, `EnvCodeKey`, `EnvCodeSite`, `EnvUnknownRead`, `EnvLine`, `EnvLineKind`, `Values`입니다.
+주요 타입은 `EnvConfig`, `EnvLocale`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvScanConfig`, `EnvScanResult`, `EnvCodeKey`, `EnvCodeSite`, `EnvUnknownRead`, `EnvLine`, `EnvLineKind`, `EnvKeyGroup`, `Values`입니다.
 
 ## 개발
 

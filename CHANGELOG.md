@@ -1,5 +1,7 @@
 # 변경 기록
 
+[English](CHANGELOG.en.md)
+
 배포 버전별 주요 변경을 적습니다. 버전 번호는 [유의적 버전](https://semver.org/lang/ko/)을 따릅니다.
 
 ## 0.2.0 (2026-12-20)

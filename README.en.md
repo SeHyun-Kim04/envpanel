@@ -33,7 +33,7 @@ Declare the `.env` keys of a Node.js project once in code, then fill in values i
 pnpm add -D envpanel
 ```
 
-Node.js 22 or later is required. If application code calls envpanel directly, install it as a regular dependency.
+Node.js 22 or later is required. With npm, run `npm install -D envpanel`. If application code calls envpanel directly, install it as a regular dependency.
 
 ## Quick start
 
@@ -172,6 +172,10 @@ All options, command options and exit codes, setup behavior, file handling, and 
 - `check` reads only the file. It does not inspect `process.env`, and a missing file fails the check.
 - `tidy` removes comments. Removed lines remain only in the original file's backup.
 - There is no global executable (`bin`). Keep a script in your project as shown above.
+
+## Changelog
+
+Changes for each version are in [CHANGELOG.en.md](CHANGELOG.en.md). Before 1.0, a minor version (0.x) can change configuration or output formats, so read it before upgrading.
 
 ## Contributing
 

@@ -19,7 +19,7 @@ Adding `--guide` to `setup` or `check` prints guidance without accessing the tar
 
 Exit codes:
 
-- `guide` exits with 0.
+- `guide` exits with 0, or with 1 if `KEY` is not registered.
 - `check` exits with 0 when it passes and 1 when it fails.
 - `setup` exits with 0 if the check passes after setup, and 1 otherwise. Errors, interruption, and cancellation exit with 1.
 - `scan` exits with 1 if it finds undeclared keys or keys read by the code that are retired, and 0 otherwise. Configuration errors also exit with 1.
@@ -462,7 +462,7 @@ Helper functions:
 | `unitLabel(unit, locale?)`, `switchStates(value)` | Return the unit label and switch states. `locale` defaults to `'ko'` for `unitLabel`. |
 | `valueFromJoi(description)` | Returns `{ value?, default? }` from Joi description JSON. |
 
-Main types: `EnvConfig`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvScanConfig`, `EnvScanResult`, `EnvCodeKey`, `EnvCodeSite`, `EnvUnknownRead`, `EnvLine`, `EnvLineKind`, and `Values`.
+Main types: `EnvConfig`, `EnvLocale`, `EnvField`, `EnvFeature`, `EnvRecommendation`, `EnvValue`, `EnvUnit`, `RequiredCondition`, `ValidationIssue`, `EnvOptions`, `SetupOptions`, `SetupPrompts`, `SetupResult`, `TidyOptions`, `TidyResult`, `EnvCheckResult`, `EnvScanConfig`, `EnvScanResult`, `EnvCodeKey`, `EnvCodeSite`, `EnvUnknownRead`, `EnvLine`, `EnvLineKind`, `EnvKeyGroup`, and `Values`.
 
 ## Development
 

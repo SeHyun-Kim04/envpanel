@@ -17,6 +17,7 @@ describe('document language boundaries', () => {
       { file: 'README.en.md', switchLine: '[한국어](README.md)' },
       { file: 'GUIDE.en.md', switchLine: '[한국어](GUIDE.md)' },
       { file: 'examples/README.en.md', switchLine: '[한국어](README.md)' },
+      { file: 'CHANGELOG.en.md', switchLine: '[한국어](CHANGELOG.md)' },
       { file: 'SECURITY.md', switchLine: undefined },
     ];
     const errors: string[] = [];
