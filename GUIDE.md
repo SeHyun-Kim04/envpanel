@@ -475,6 +475,8 @@ pnpm build
 
 `pnpm build`는 `dist`에 JavaScript와 타입 선언을 만듭니다. 테스트는 `test/`에 있으며 가짜 터미널 스트림으로 편집기를 끝까지 실행합니다. `test/package.spec.ts`는 `src`와 `test`가 `package.json`에 선언하지 않은 패키지나 저장소 밖 파일을 불러오면 실패합니다.
 
+`pnpm test`는 scan 성능 테스트(`test/scan-performance.spec.ts`)의 결과만 확인하고 걸린 시간은 판정하지 않습니다. 시간 제한까지 확인하려면 다른 작업이 CPU를 쓰지 않을 때 `pnpm test:perf`를 실행합니다.
+
 `test/examples.spec.ts`는 README, GUIDE, examples 문서(영어판 포함)의 출력 예를 실제 출력과 비교합니다. 화면 문구를 바꾸면 해당 출력 예도 고칩니다.
 
 화면 문구는 `src/messages/ko.ts`와 `src/messages/en.ts`에 함께 넣습니다. `src`의 다른 파일 문자열에 한글이 있으면 `test/locale.spec.ts`가 실패합니다.

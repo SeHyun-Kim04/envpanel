@@ -478,6 +478,8 @@ pnpm build
 
 `pnpm build` creates JavaScript and type declarations in `dist`. Tests are in `test/` and run the editor to completion with fake terminal streams. `test/package.spec.ts` fails if `src` or `test` imports a package not declared in `package.json` or a file outside the repository.
 
+`pnpm test` checks only the results of the scan performance tests (`test/scan-performance.spec.ts`), not how long they take. To enforce the time limits as well, run `pnpm test:perf` while nothing else is using the CPU.
+
 `test/examples.spec.ts` compares the sample output in the READMEs, GUIDEs, and examples documents, including the English versions, with actual output. When you change interface text, update that sample output too.
 
 Interface text goes in both `src/messages/ko.ts` and `src/messages/en.ts`. `test/locale.spec.ts` fails if a string literal elsewhere in `src` contains Hangul.

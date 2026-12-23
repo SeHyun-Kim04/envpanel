@@ -26,6 +26,7 @@
     "screenshots": "pnpm run build && node scripts/screenshots.cjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "jest",
+    "test:perf": "node scripts/perf.cjs",
     "verify": "pnpm run typecheck && pnpm run test && pnpm run build",
     "prepack": "pnpm run build",
     "prepublishOnly": "pnpm run verify"
