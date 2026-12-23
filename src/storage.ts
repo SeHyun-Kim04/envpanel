@@ -40,7 +40,17 @@ export function writeEnvFile(
     });
     if (prior) preserveMetadata(temporary, prior);
     else fs.chmodSync(temporary, 0o600);
-    fs.renameSync(temporary, target);
+    try {
+      fs.renameSync(temporary, target);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'EBUSY' && code !== 'EXDEV' && code !== 'EPERM') throw error;
+
+      // 컨테이너에 파일 하나만 마운트하면 그 파일을 교체할 수 없다.
+      // 원본은 이미 백업했으므로 대상 파일에 직접 쓴다.
+      fs.unlinkSync(temporary);
+      fs.writeFileSync(target, contents, { encoding: 'utf8', mode: 0o600 });
+    }
   } catch (error) {
     try {
       fs.unlinkSync(temporary);
