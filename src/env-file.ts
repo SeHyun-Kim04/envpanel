@@ -236,10 +236,23 @@ export function parseEnvFile(text: string, locale: EnvLocale = 'ko'): EnvFile {
 	return EnvFile.parse(text, locale);
 }
 
+// 개행을 \n 두 글자로 적은 한 줄 PEM. 머리글에 공백이 있어도 따옴표 없이 같은 값으로 읽힌다.
+const ONE_LINE_PEM = /^-----BEGIN [A-Z ]+-----(?:\\n[A-Za-z0-9+/=]+)+\\n-----END [A-Z ]+-----(?:\\n)?$/;
+
+// dotenv, docker compose env_file, docker run --env-file이 따옴표 없이 똑같이 읽는 값인지 판정한다.
+// docker run --env-file은 따옴표도 값으로 읽으므로 되도록 따옴표 없이 쓴다.
+// 역슬래시로 끝나는 값은 공백이 있어도 감싸지 않는다. 닫는 따옴표가 이스케이프로 읽힌다.
+function canWriteBare(value: string): boolean {
+	if (/[#$`\r\n]/.test(value) || /^["']/.test(value)) return false;
+	return !/\s/.test(value) || value.endsWith('\\') || ONE_LINE_PEM.test(value);
+}
+
 export function formatValue(value: string, locale: EnvLocale = 'ko'): string {
 	const candidates: string[] = [];
-	if (/^[A-Za-z0-9_\-.,:/@+=%]*$/.test(value)) candidates.push(value);
+	if (canWriteBare(value)) candidates.push(value);
 	if (!value.includes("'") && !/[\r\n]/.test(value)) candidates.push(`'${value}'`);
+	// compose는 큰따옴표 안의 $와 역슬래시를 해석한다.
+	if (!/[$"\\\r\n]/.test(value)) candidates.push(`"${value}"`);
 	if (/[\r\n]/.test(value) && !value.includes('"') && !value.includes('\\n')) {
 		const escaped = value.replace(/\r\n/g, '\\r\\n').replace(/\r/g, '\\r').replace(/\n/g, '\\n');
 		candidates.push(`"${escaped}"`);
