@@ -202,7 +202,7 @@ describe('독립 프로젝트에서 사용하는 envpanel', () => {
     );
   });
 
-  it('유효하지 않은 기존 키와 직접 입력은 비밀을 노출하거나 반복 질문하지 않고 중단한다', async () => {
+  it('유효하지 않은 기존 보호 키는 비밀을 노출하지 않고 중단한다', async () => {
     const { tool } = makeTool();
     const file = path.join(rootDir, '.env');
     const original = 'APP_ENV=production\nAPI_ENABLED=false\nSTORE_ENCRYPTION_KEY=invalid-key\n';
@@ -219,25 +219,64 @@ describe('독립 프로젝트에서 사용하는 envpanel', () => {
     expect(prompts.select).not.toHaveBeenCalled();
     expect(fs.readFileSync(file, 'utf8')).toBe(original);
     expect(JSON.stringify(output.mock.calls)).not.toContain('invalid-key');
+  });
 
-    const missingKeyFile = 'APP_ENV=production\nAPI_ENABLED=false\n';
-    fs.writeFileSync(file, missingKeyFile);
-    const inputPrompts = makePrompts();
-    inputPrompts.confirm.mockResolvedValueOnce(false);
-    inputPrompts.password.mockResolvedValueOnce('invalid-key');
-    const inputOutput = jest.fn();
-    await expect(
-      tool.setup({
-        rootDir,
-        file: '.env',
-        env: 'production',
-        prompts: inputPrompts,
-        output: inputOutput,
-      }),
-    ).rejects.toThrow('STORE_ENCRYPTION_KEY 보호 키 입력값이 유효하지 않습니다');
-    expect(inputPrompts.password).toHaveBeenCalledTimes(1);
-    expect(fs.readFileSync(file, 'utf8')).toBe(missingKeyFile);
-    expect(JSON.stringify(inputOutput.mock.calls)).not.toContain('invalid-key');
+  it('형식이 틀린 보호 키 입력은 사유를 보여 주고 그 키만 다시 묻는다', async () => {
+    const { tool, generate } = makeTool();
+    const file = path.join(rootDir, '.env');
+    fs.writeFileSync(file, 'APP_ENV=production\nAPI_ENABLED=false\n');
+    const prompts = makePrompts();
+    prompts.confirm.mockResolvedValueOnce(false);
+    prompts.password
+      .mockResolvedValueOnce('invalid-key')
+      .mockResolvedValueOnce('existing-encryption-key');
+    const output = jest.fn();
+
+    const result = await tool.setup({ rootDir, file: '.env', env: 'production', prompts, output });
+
+    expect(result.changed).toBe(true);
+    expect(envCheckPassed(result.check)).toBe(true);
+    expect(prompts.password).toHaveBeenCalledTimes(2);
+    expect(parse(fs.readFileSync(file, 'utf8')).STORE_ENCRYPTION_KEY).toBe('existing-encryption-key');
+    expect(JSON.stringify(output.mock.calls)).toContain('키 형식을 확인하세요.');
+    expect(JSON.stringify(output.mock.calls)).not.toContain('invalid-key');
+    expect(JSON.stringify(output.mock.calls)).not.toContain('existing-encryption-key');
+    expect(generate).not.toHaveBeenCalled();
+    expect(prompts.confirm.mock.calls.some(([options]) => options.message.includes('새 환경'))).toBe(false);
+  });
+
+  it('보호 키 검증 문구에 입력값이 있으면 보여 주지 않고, 앞서 입력한 값은 유지한다', async () => {
+    const tool = createEnvTool({
+      fields: {
+        SERVICE_NAME: { required: true },
+        DATA_KEY: { required: true, protect: true },
+      },
+      validate: (values) =>
+        values.DATA_KEY && !/^[0-9a-f]{8}$/.test(values.DATA_KEY)
+          ? [{
+              key: 'DATA_KEY',
+              type: 'invalid',
+              message: `"DATA_KEY" with value "${values.DATA_KEY}" fails to match the required pattern`,
+            }]
+          : [],
+    });
+    const file = path.join(rootDir, '.env');
+    const prompts = makePrompts();
+    prompts.input.mockResolvedValueOnce('my-service');
+    prompts.password.mockResolvedValueOnce('wrong-secret').mockResolvedValueOnce('0123abcd');
+    const output = jest.fn();
+
+    const result = await tool.setup({ rootDir, file: '.env', prompts, output });
+
+    expect(result.changed).toBe(true);
+    expect(prompts.input).toHaveBeenCalledTimes(1);
+    expect(prompts.password).toHaveBeenCalledTimes(2);
+    expect(parse(fs.readFileSync(file, 'utf8'))).toMatchObject({
+      SERVICE_NAME: 'my-service',
+      DATA_KEY: '0123abcd',
+    });
+    expect(JSON.stringify(output.mock.calls)).not.toContain('wrong-secret');
+    expect(JSON.stringify(output.mock.calls)).toContain('DATA_KEY 보호 키 입력값이 유효하지 않습니다');
   });
 
   it('환경 키 없이 value, unit, protect 설정을 편집기에서 적용한다', () => {

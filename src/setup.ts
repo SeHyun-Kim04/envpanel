@@ -581,10 +581,11 @@ export async function setup(project: Project, options: SetupOptions): Promise<Se
       }
       const issue = project.validate({ ...mergedValues(), [key]: value }).find((item) => item.key === key);
       if (issue) {
-        if (protectedKey) {
-          throw new Error(project.messages.setup.protectedInputInvalid(key));
-        }
-        output(project.messages.setup.retryInput(key, issue.message ?? issue.type));
+        const reason = issue.message ?? issue.type;
+        // 보호 키는 검증 문구에 입력값이 들어 있으면 문구 대신 일반 안내를 보여 준다.
+        output(protectedKey && reason.includes(value)
+          ? project.messages.setup.protectedInputInvalid(key)
+          : project.messages.setup.retryInput(key, reason));
         continue;
       }
       setAndRecord(key, value);
