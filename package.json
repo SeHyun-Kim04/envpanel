@@ -36,7 +36,7 @@
   "dependencies": {
     "@babel/parser": "^7.29.19",
     "@babel/types": "^7.29.18",
-    "@inquirer/prompts": "^7.10.1",
+    "@inquirer/prompts": "^10.0.0",
     "dotenv": "^17.4.2"
   },
   "devDependencies": {
