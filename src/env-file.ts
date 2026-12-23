@@ -33,14 +33,13 @@ export class EnvFile {
 		const lines: EnvLine[] = [];
 		const chunks = splitLines(text);
 		for (let index = 0; index < chunks.length; index++) {
-			const raw = chunks[index];
-			const lineNumber = index + 1;
-			const classified = classifyLine(raw, lineNumber);
-			if ((classified.kind === 'active' || classified.kind === 'commented') && hasUnclosedQuotedValue(raw, classified.kind)) {
-				const quote = quoteFor(raw, classified.kind);
-				let combined = raw;
-				while (quote && !hasClosingQuote(combined, quote) && index + 1 < chunks.length) combined += chunks[++index];
-				lines.push({ ...classified, raw: combined });
+			const classified = classifyLine(chunks[index], index + 1);
+			const extra = classified.kind === 'active' || classified.kind === 'commented'
+				? quotedValueExtraLines(chunks, index, classified.kind)
+				: 0;
+			if (extra > 0) {
+				lines.push({ ...classified, raw: chunks.slice(index, index + extra + 1).join('') });
+				index += extra;
 			} else lines.push(classified);
 		}
 		return new EnvFile(text, lines, locale);
@@ -323,41 +322,42 @@ function classifyLine(raw: string, line: number): EnvLine {
 	return { raw, kind: 'other', line };
 }
 
-function valueStart(raw: string, kind: EnvLineKind): string | undefined {
-	const content = raw.replace(/(?:\r?\n|\r)$/, '');
+function openingQuoteIndex(raw: string, kind: EnvLineKind): number {
+	const content = stripLineEnding(raw);
 	const match = kind === 'commented'
-		? content.match(/^#\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/)
-		: content.match(/^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/);
-	return match?.[1];
+		? content.match(/^#\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*/)
+		: content.match(/^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*/);
+	if (!match) return -1;
+	return ['"', "'", '`'].includes(content[match[0].length]) ? match[0].length : -1;
 }
 
-function quoteFor(raw: string, kind: EnvLineKind): string | undefined {
-	const value = valueStart(raw, kind);
-	return value && ['"', "'", '`'].includes(value[0]) ? value[0] : undefined;
-}
-
-function hasUnclosedQuotedValue(raw: string, kind: EnvLineKind): boolean {
-	const quote = quoteFor(raw, kind);
-	return Boolean(quote && !hasClosingQuote(raw, quote));
-}
-
-function hasClosingQuote(text: string, quote: string): boolean {
-	let escaped = false;
-	let started = false;
-	for (const character of text) {
-		if (!started) {
-			if (character === quote) started = true;
-			continue;
+function closingQuoteCandidates(chunks: string[], index: number, open: number): { line: number; position: number }[] {
+	const quote = chunks[index][open];
+	const candidates: { line: number; position: number }[] = [];
+	let previous = '';
+	for (let line = index; line < chunks.length; line++) {
+		const text = chunks[line];
+		for (let position = line === index ? open + 1 : 0; position < text.length; position++) {
+			const character = text[position];
+			if (character === quote) {
+				candidates.push({ line, position });
+				if (previous !== '\\') return candidates;
+			}
+			previous = character;
 		}
-		if (escaped) {
-			escaped = false;
-			continue;
-		}
-		if (character === '\\') {
-			escaped = true;
-			continue;
-		}
-		if (character === quote) return true;
 	}
-	return false;
+	return candidates;
+}
+
+// dotenv가 따옴표 값의 끝을 찾는 방식에 맞춰 논리 줄의 범위를 정한다.
+// 이스케이프한 따옴표도 후보로 두고 뒤에서 고르는 것은, 뒤따르는 줄의 따옴표가 실제 끝일 수 있기 때문이다.
+function quotedValueExtraLines(chunks: string[], index: number, kind: EnvLineKind): number {
+	const open = openingQuoteIndex(chunks[index], kind);
+	if (open < 0) return 0;
+	const candidates = closingQuoteCandidates(chunks, index, open);
+	for (let last = candidates.length - 1; last >= 0; last--) {
+		const { line, position } = candidates[last];
+		if (/^\s*(?:#.*)?$/.test(stripLineEnding(chunks[line]).slice(position + 1))) return line - index;
+	}
+	return 0;
 }
